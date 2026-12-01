@@ -23,6 +23,8 @@ export type { BracketResult } from "./playoff/bracket.ts";
 
 export { summarizePlayers, sortByScoring } from "./players/summary.ts";
 export { generateWriteup } from "./players/writeup.ts";
+export { buildRecruitingGuide, guideYears } from "./players/recruitingGuide.ts";
+export type { GuideEventInput, GuideEntry, GuideTeam, GuideEvent, RecruitingGuide } from "./players/recruitingGuide.ts";
 export type { WriteupFacts, WriteupGameLine } from "./players/writeup.ts";
 export type { Player, PlayerStatLine, PlayerSummary, PlayerPosition } from "./types.ts";
 

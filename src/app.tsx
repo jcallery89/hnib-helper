@@ -20,8 +20,9 @@ import { ScheduleView } from "./ui/views/ScheduleView.tsx";
 import { PlayersView } from "./ui/views/PlayersView.tsx";
 import { StatsView } from "./ui/views/StatsView.tsx";
 import { SetupView } from "./ui/views/SetupView.tsx";
+import { RecruitingGuideView } from "./ui/views/RecruitingGuideView.tsx";
 
-type TabKey = "results" | "standings" | "bracket" | "schedule" | "players" | "stats" | "setup";
+type TabKey = "results" | "standings" | "bracket" | "schedule" | "players" | "stats" | "guide" | "setup";
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "results", label: "Results" },
@@ -30,6 +31,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "schedule", label: "Schedule" },
   { key: "players", label: "Players" },
   { key: "stats", label: "Stats" },
+  { key: "guide", label: "Recruiting Guide" },
   { key: "setup", label: "Setup" },
 ];
 
@@ -164,8 +166,8 @@ export function App() {
 
   return (
     <div class="app">
-      <div class="gradient-bar" />
-      <header class="masthead">
+      <div class="gradient-bar no-print" />
+      <header class="masthead no-print">
         <div class="row" style={{ gap: 14 }}>
           <img class="masthead-logo" src={brandUrls.logoNavy} alt="HNIB" />
           <h1>{dataset.event.name}</h1>
@@ -193,7 +195,7 @@ export function App() {
         </div>
       </header>
 
-      <nav class="tabs">
+      <nav class="tabs no-print">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -205,7 +207,7 @@ export function App() {
         ))}
       </nav>
 
-      <div class="card">
+      <div class="card no-print">
         <div class="row" style={{ justifyContent: "space-between" }}>
           <div class="row">
             <span class="section-title" style={{ margin: 0 }}>Results as of</span>
@@ -263,11 +265,12 @@ export function App() {
       {tab === "schedule" && <ScheduleView dataset={dataset} />}
       {tab === "players" && <PlayersView dataset={dataset} update={update} />}
       {tab === "stats" && <StatsView dataset={dataset} update={update} />}
+      {tab === "guide" && <RecruitingGuideView dataset={dataset} events={events} />}
       {tab === "setup" && (
         <SetupView dataset={dataset} replace={replace} removeCurrent={removeCurrent} eventCount={events.length} />
       )}
 
-      <footer class="foot">
+      <footer class="foot no-print">
         Get Seen. Get Recruited. PlayHNIB.com. - @hockey.night
       </footer>
     </div>
