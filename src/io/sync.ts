@@ -168,7 +168,7 @@ export async function fullSync(
     }
   });
   if (players.length > 0) {
-    dataset.players = players;
+    dataset.players = sameEvent && prev?.players ? carryForwardRegistration(players, prev.players, dataset) : players;
     dataset.playerStats = stats;
   } else if (sameEvent && prev?.players?.length) {
     dataset.players = prev.players;
@@ -208,4 +208,45 @@ export async function fullSync(
     leadersSynced,
     warnings,
   };
+}
+
+// Bio fields that only registration supplies, and the ones both sources do.
+const REGISTRATION_ONLY = ["weightLbs", "school", "dob", "grade", "nextTeam", "hockeyLevel", "contact", "photoUrl"] as const;
+const SHARED_BIO = ["position", "shoots", "heightInches", "hometown", "birthYear"] as const;
+
+/**
+ * Re-sync rebuilds rosters from the API, which knows nothing about the
+ * registration import. Carry that work forward so auto-sync never erases it:
+ * - a player enriched from registration keeps every registration field, and
+ *   its registration values for shared fields (height, hometown...) stay
+ *   authoritative, as they were when imported;
+ * - a player that only registration created (not on an API roster) is kept
+ *   while its team still exists and no API player holds that team + jersey.
+ */
+export function carryForwardRegistration(next: Player[], prev: Player[], dataset: Dataset): Player[] {
+  const prevById = new Map(prev.map((p) => [p.id, p]));
+  const out = next.map((p) => {
+    const old = prevById.get(p.id);
+    if (!old) return p;
+    const merged: Player = { ...p };
+    const target = merged as unknown as Record<string, unknown>;
+    const enriched = REGISTRATION_ONLY.some((k) => old[k] !== undefined);
+    for (const k of REGISTRATION_ONLY) if (old[k] !== undefined) target[k] = old[k];
+    for (const k of SHARED_BIO) {
+      if (old[k] !== undefined && (enriched || merged[k] === undefined)) target[k] = old[k];
+    }
+    return merged;
+  });
+
+  const nextIds = new Set(next.map((p) => p.id));
+  const teamIds = new Set(dataset.teams.map((t) => t.id));
+  const taken = new Set(next.map((p) => `${p.teamId}#${p.jersey}`));
+  for (const old of prev) {
+    if (nextIds.has(old.id) || !teamIds.has(old.teamId)) continue;
+    const fromRegistration = REGISTRATION_ONLY.some((k) => old[k] !== undefined);
+    if (!fromRegistration || taken.has(`${old.teamId}#${old.jersey}`)) continue;
+    out.push(old);
+    taken.add(`${old.teamId}#${old.jersey}`);
+  }
+  return out;
 }

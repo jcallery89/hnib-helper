@@ -119,7 +119,7 @@ function migrateLegacy(): void {
 }
 
 /** Trigger a client-side file download (CSV or JSON export). */
-export function downloadFile(filename: string, content: string, mime = "text/plain"): void {
+export function downloadFile(filename: string, content: BlobPart, mime = "text/plain"): void {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

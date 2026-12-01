@@ -121,6 +121,22 @@ export interface Player {
   hometown?: string;
   school?: string; // school or club for the coming season
   photoUrl?: string; // headshot, when registration provides one
+  // Registration extras for the recruiting guide.
+  dob?: string; // full date of birth, ISO "YYYY-MM-DD"
+  grade?: string; // grade at registration, e.g. "SO", "JR", "8th", "PG"
+  nextTeam?: string; // team for the coming season
+  hockeyLevel?: string; // e.g. "HS Varsity", "Bantam AAA"
+  contact?: PlayerContact;
+}
+
+/** Contact details from registration, shown only in the recruiting guide. */
+export interface PlayerContact {
+  email?: string;
+  cell?: string;
+  social?: string;
+  parentName?: string;
+  parentEmail?: string;
+  parentCell?: string;
 }
 
 // A stat record - either one player's line in one game (gameId set) or a

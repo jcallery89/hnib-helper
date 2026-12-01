@@ -183,31 +183,51 @@ function splitName(ci: { name?: number; first?: number; last?: number }, row: st
 // ---- parsing helpers --------------------------------------------------------
 
 export function parseCsv(text: string): string[][] {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
-  if (lines.length === 0) return [];
+  const firstLine = text.split(/\r?\n/).find((l) => l.trim() !== "");
+  if (firstLine === undefined) return [];
   // Detect the delimiter from the header: tab-separated pastes (straight from a
   // spreadsheet) must NOT also split on commas, or fields like "Club, Girls"
   // break and shift every later column.
-  const delimiter = lines[0].includes("\t") ? "\t" : ",";
-  return lines.map((line) => parseRow(line, delimiter));
+  const delimiter = firstLine.includes("\t") ? "\t" : ",";
+  // Quoted fields may contain line breaks (registration notes often do), so
+  // parse the whole text at once. If a quote is never closed, the file is not
+  // well-formed CSV; fall back to reading it line by line.
+  const rows = parseRecords(text, delimiter);
+  if (rows) return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  return text
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "")
+    .map((line) => parseRecords(line, delimiter, true)![0] ?? [line]);
 }
 
-function parseRow(line: string, delimiter: string): string[] {
-  const out: string[] = [];
+/**
+ * RFC 4180-style records. Returns null when the text ends inside an open
+ * quote, unless `lenient`, in which case the open field runs to the end.
+ */
+function parseRecords(text: string, delimiter: string, lenient = false): string[][] | null {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let cur = "";
   let q = false;
   let fieldStart = true; // a quote only opens a field when it leads the field
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
     if (q) {
-      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; }
       else if (c === '"') q = false;
       else cur += c;
     } else if (c === '"' && fieldStart) {
       q = true;
       fieldStart = false;
     } else if (c === delimiter) {
-      out.push(cur);
+      row.push(cur);
+      cur = "";
+      fieldStart = true;
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur);
+      rows.push(row);
+      row = [];
       cur = "";
       fieldStart = true;
     } else {
@@ -216,8 +236,12 @@ function parseRow(line: string, delimiter: string): string[] {
       fieldStart = false;
     }
   }
-  out.push(cur);
-  return out;
+  if (q && !lenient) return null;
+  if (cur !== "" || row.length > 0) {
+    row.push(cur);
+    rows.push(row);
+  }
+  return rows;
 }
 
 export function normalize(s: string): string {

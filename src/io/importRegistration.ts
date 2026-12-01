@@ -1,11 +1,14 @@
 import type { Dataset } from "./dataset.ts";
-import type { Player } from "../engine/types.ts";
+import type { Player, PlayerContact } from "../engine/types.ts";
 import { normalize, parseCsv, parseHeight, parsePosition, parseShoots } from "./importPlayers.ts";
 
-// HNIB registration exports cover every event in one file and carry heavy PII
-// (addresses, parent contacts, DOB, payment records). This importer reads ONLY
-// the columns named below; everything else is never copied into the dataset,
-// which lives in the browser and can be exported as JSON.
+// HNIB registration exports cover every event in one file and carry heavy PII.
+// This importer reads ONLY the columns named below: hockey bio fields plus the
+// player and parent contact details the recruiting guide lists for coaches.
+// Street address, ZIP, payment, balances, notes, and referral columns are never
+// read. The dataset lives only in the browser (and in files the operator
+// exports); registration files and exports must never be committed (the repo is
+// public; .gitignore blocks *.csv and *.xlsx).
 const SAFE_COLS = {
   event: ["event"],
   team: ["eventteam"],
@@ -22,6 +25,16 @@ const SAFE_COLS = {
   // Only the YEAR is read from DOB; the full date of birth is never stored.
   dob: ["dob", "dateofbirth"],
   birthYear: ["birthyear", "yob", "by"],
+  // Recruiting guide extras.
+  grade: ["yr", "grade"],
+  nextTeam: ["team(nextseason)", "teamnextseason", "nextseasonteam", "nextteam"],
+  level: ["hockeylevel", "level"],
+  email: ["playeremail", "email"],
+  cell: ["playercell", "cell"],
+  social: ["social", "instagram"],
+  pgName: ["p/gname", "pgname", "parentname", "parent/guardian", "parentguardian"],
+  pgEmail: ["pgemail", "p/gemail", "parentemail"],
+  pgCell: ["pgcell", "p/gcell", "parentcell"],
 } as const;
 
 type SafeCol = keyof typeof SAFE_COLS;
@@ -47,6 +60,20 @@ export function isRegistrationCsv(csv: string): boolean {
   const table = parseCsv(csv);
   if (table.length < 1) return false;
   return findCol(table[0], SAFE_COLS.team) >= 0;
+}
+
+/** Each distinct Event column value with its row count, most rows first. */
+export function registrationEventCounts(csv: string): Array<{ event: string; rows: number }> {
+  const table = parseCsv(csv);
+  if (table.length < 2) return [];
+  const idx = findCol(table[0], SAFE_COLS.event);
+  if (idx < 0) return [];
+  const seen = new Map<string, number>();
+  for (let r = 1; r < table.length; r++) {
+    const v = (table[r][idx] ?? "").trim();
+    if (v) seen.set(v, (seen.get(v) ?? 0) + 1);
+  }
+  return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([event, rows]) => ({ event, rows }));
 }
 
 /** Distinct Event column values in a registration CSV, for the event picker. */
@@ -218,8 +245,7 @@ function cleanBio(
   if (shoots) fields.shoots = shoots;
 
   // Birth year (the age-group differentiator). Prefer an explicit BirthYear
-  // column, otherwise take just the year out of the DOB - the full date is never
-  // stored.
+  // column, otherwise take the year out of the DOB.
   const rawBy = get("birthYear") || get("dob");
   const by = birthYearFrom(get("birthYear")) ?? birthYearFrom(get("dob"));
   if (by !== undefined) {
@@ -253,7 +279,134 @@ function cleanBio(
   const school = cleanSchool(get("school"));
   if (school) fields.school = school;
 
+  const rawDob = get("dob");
+  const dob = parseDob(rawDob);
+  if (dob) {
+    const y = Number(dob.slice(0, 4));
+    if (y >= eventYear - 25 && y <= eventYear - 6) fields.dob = dob;
+    else suspect.push({ key: "dob", label: "date of birth", raw: rawDob });
+  }
+
+  const grade = cleanGrade(get("grade"));
+  if (grade) fields.grade = grade;
+  const nextTeam = cleanSchool(get("nextTeam"));
+  if (nextTeam) fields.nextTeam = nextTeam;
+  const level = cleanSchool(get("level"));
+  if (level) fields.hockeyLevel = level;
+
+  const contact: PlayerContact = {};
+  const email = cleanEmail(get("email"));
+  if (email) contact.email = email;
+  else if (get("email")) suspect.push({ key: "contact", label: "player email", raw: get("email") });
+  const cell = cleanPhone(get("cell"));
+  if (cell) contact.cell = cell;
+  const social = cleanSocial(get("social"));
+  if (social) contact.social = social;
+  const pgName = get("pgName");
+  if (pgName) contact.parentName = pgName;
+  const pgEmail = cleanEmail(get("pgEmail"));
+  if (pgEmail) contact.parentEmail = pgEmail;
+  else if (get("pgEmail")) suspect.push({ key: "contact", label: "parent email", raw: get("pgEmail") });
+  const pgCell = cleanPhone(get("pgCell"));
+  if (pgCell) contact.parentCell = pgCell;
+  if (Object.keys(contact).length > 0) fields.contact = contact;
+
   return { fields, suspect };
+}
+
+/** "3/14/10", "03/14/2010", or "2010-03-14" -> "2010-03-14"; undefined if not a real date. */
+export function parseDob(s: string): string | undefined {
+  const t = (s ?? "").trim();
+  let y: number, m: number, d: number;
+  const iso = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const us = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
+  if (iso) [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (us) {
+    m = Number(us[1]);
+    d = Number(us[2]);
+    y = Number(us[3]);
+    if (us[3].length === 2) y = y <= 30 ? 2000 + y : 1900 + y;
+  } else return undefined;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return undefined;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** 10-digit US numbers as (617) 555-0123; anything else kept as typed. */
+export function cleanPhone(s: string): string | undefined {
+  const t = (s ?? "").trim();
+  if (!t) return undefined;
+  let digits = t.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  if (digits.length === 10) return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  return t;
+}
+
+function cleanEmail(s: string): string | undefined {
+  const t = (s ?? "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t : undefined;
+}
+
+/** A bare handle gets a leading @ ("jsmith" -> "@jsmith"); URLs and anything else stay as typed. */
+export function cleanSocial(s: string): string | undefined {
+  const t = (s ?? "").trim();
+  if (!t || /^(n\/?a|none|no|-)$/i.test(t)) return undefined;
+  const handle = t.match(/^@?([A-Za-z0-9_.]{1,30})$/);
+  return handle ? `@${handle[1]}` : t;
+}
+
+function cleanGrade(s: string): string | undefined {
+  const t = (s ?? "").trim();
+  if (!t) return undefined;
+  return /^(fr|so|jr|sr|pg)$/i.test(t) ? t.toUpperCase() : t;
+}
+
+// ---- Routing a multi-event registration file to synced events ---------------
+
+// Words that say nothing about WHICH event a name means.
+const EVENT_STOPWORDS = new Set(["annual", "festival", "tournament", "showcase", "event", "the", "of", "and", "hnib"]);
+
+function eventTokens(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((t) => t && !EVENT_STOPWORDS.has(t) && !/^\d+(st|nd|rd|th)?$/.test(t));
+}
+
+/**
+ * Pair each registration "Event" value (e.g. "Girls Major 2026") with a saved
+ * event (e.g. "32nd Annual Girls Major Showcase"). A pairing needs every
+ * meaningful word of the registration value to appear in the event name (so
+ * "Girls NE" fits "Girls MA/NE Festival" but never "Boys MA/NNE") and, when the
+ * value carries a year, the same year. Ambiguous or unmatched values (e.g.
+ * "CANCELLED") map to null for the operator to set or skip.
+ */
+export function matchRegistrationEvents(
+  regEvents: string[],
+  events: Array<{ id: string; name: string; year: number }>,
+): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const reg of regEvents) {
+    const rt = eventTokens(reg);
+    const yearMatch = reg.match(/\b(19|20)\d{2}\b/);
+    let best: { id: string; score: number } | null = null;
+    let tie = false;
+    if (rt.length > 0) {
+      for (const ev of events) {
+        if (yearMatch && Number(yearMatch[0]) !== ev.year) continue;
+        const et = new Set(eventTokens(ev.name));
+        if (!rt.every((t) => et.has(t))) continue;
+        const score = rt.length / new Set([...rt, ...et]).size;
+        if (!best || score > best.score) {
+          best = { id: ev.id, score };
+          tie = false;
+        } else if (score === best.score) tie = true;
+      }
+    }
+    out.set(reg, best && !tie ? best.id : null);
+  }
+  return out;
 }
 
 // Extract a 4-digit birth year from a DOB string ("11/30/2009", "2/6/08"),

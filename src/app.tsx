@@ -139,6 +139,14 @@ export function App() {
     setDataset(next);
   }
 
+  // Bulk sync and registration import write saved events directly; pick up the
+  // new event list and, if the active event changed, its fresh copy.
+  function refreshFromStorage() {
+    setEvents(listSavedEvents());
+    const fresh = loadEvent(dataset.event.id);
+    if (fresh) setDataset(fresh);
+  }
+
   function switchEvent(id: string) {
     const ds = loadEvent(id);
     if (!ds) return;
@@ -312,7 +320,9 @@ export function App() {
       {tab === "schedule" && <ScheduleView dataset={dataset} />}
       {tab === "players" && <PlayersView dataset={dataset} update={update} />}
       {tab === "stats" && <StatsView dataset={dataset} update={update} />}
-      {tab === "guide" && <RecruitingGuideView dataset={dataset} events={events} />}
+      {tab === "guide" && (
+        <RecruitingGuideView dataset={dataset} events={events} onStorageChanged={refreshFromStorage} />
+      )}
       {tab === "setup" && (
         <SetupView dataset={dataset} replace={replace} removeCurrent={removeCurrent} eventCount={events.length} />
       )}

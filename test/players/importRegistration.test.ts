@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isRegistrationCsv, listRegistrationEvents, mergeRegistration } from "../../src/io/importRegistration.ts";
+import {
+  cleanPhone,
+  cleanSocial,
+  isRegistrationCsv,
+  listRegistrationEvents,
+  matchRegistrationEvents,
+  mergeRegistration,
+  parseDob,
+} from "../../src/io/importRegistration.ts";
+import { parseCsv } from "../../src/io/importPlayers.ts";
 import type { Dataset } from "../../src/io/dataset.ts";
 import type { Player } from "../../src/engine/types.ts";
 import { DEFAULT_POINT_SYSTEM } from "../../src/engine/pointSystem.ts";
@@ -114,14 +123,44 @@ describe("mergeRegistration", () => {
     });
   });
 
-  it("never copies PII columns into the dataset", () => {
-    const csv = [HEADER, row({ "Event Team": "Middlesex", "#": "9", "First Name": "Jack", "Last Name": "Sullivan" })].join("\n");
+  it("never copies address, payment, or notes columns into the dataset", () => {
+    const csv = [HEADER, row({ "Event Team": "Middlesex", "#": "9", "First Name": "Jack", "Last Name": "Sullivan",
+      ZIP: "01999", Notes: "needs a ride", Payment: "Visa 4111" })].join("\n");
     const { players } = mergeRegistration(baseDataset([syncedJack]), csv, "Jr. High 2025");
     const json = JSON.stringify(players);
-    expect(json).not.toContain("parent@example.com");
     expect(json).not.toContain("Private Way");
+    expect(json).not.toContain("01999");
     expect(json).not.toContain("120000000000");
-    expect(json).not.toContain("1/1/11");
+    expect(json).not.toContain("needs a ride");
+    expect(json).not.toContain("Visa");
+  });
+
+  it("reads the recruiting guide fields: full DOB, grade, next team, level, and contacts", () => {
+    const csv = [HEADER, row({
+      "Event Team": "Middlesex", "#": "9", "First Name": "Jack", "Last Name": "Sullivan",
+      YR: "so", DOB: "3/14/10", "Team (Next Season)": "Austin Prep", "Hockey Level": "HS Varsity",
+      "Player Email": " jack@example.com ", "Player Cell": "1-617-555-0100", Social: "jacks_hockey",
+      "P/G Name": "Pat Sullivan", "PG Email": "parent@example.com", "PG Cell": "617.555.0199",
+    })].join("\n");
+    const { players } = mergeRegistration(baseDataset([syncedJack]), csv, "Jr. High 2025");
+    const jack = players.find((p) => p.id === "u-jack-api")!;
+    expect(jack).toMatchObject({
+      dob: "2010-03-14", birthYear: 2010, grade: "SO", nextTeam: "Austin Prep", hockeyLevel: "HS Varsity",
+      contact: {
+        email: "jack@example.com", cell: "(617) 555-0100", social: "@jacks_hockey",
+        parentName: "Pat Sullivan", parentEmail: "parent@example.com", parentCell: "(617) 555-0199",
+      },
+    });
+  });
+
+  it("drops placeholder next-season teams and flags a malformed email", () => {
+    const csv = [HEADER, row({ "Event Team": "Middlesex", "#": "9", "First Name": "Jack", "Last Name": "Sullivan",
+      "Team (Next Season)": "TBD", "Player Email": "not-an-email" })].join("\n");
+    const { players, report } = mergeRegistration(baseDataset([syncedJack]), csv, "Jr. High 2025");
+    const jack = players.find((p) => p.id === "u-jack-api")!;
+    expect(jack.nextTeam).toBeUndefined();
+    expect(jack.contact?.email).toBeUndefined();
+    expect(report.suspicious.some((s) => s.includes("player email"))).toBe(true);
   });
 
   it("flags a name mismatch on the same team + jersey and leaves the player untouched", () => {
@@ -184,5 +223,75 @@ describe("mergeRegistration", () => {
     const { players, report } = mergeRegistration(baseDataset([syncedJack]), csv, "Jr. High 2025");
     expect(players.find((p) => p.id === "u-jack-api")!.school).toBeUndefined();
     expect(report.unknownTeams).toEqual(["Nowhere"]);
+  });
+});
+
+describe("registration field cleaners", () => {
+  it("parses DOBs in US and ISO forms and rejects impossible dates", () => {
+    expect(parseDob("3/14/10")).toBe("2010-03-14");
+    expect(parseDob("03/04/2009")).toBe("2009-03-04");
+    expect(parseDob("2011-12-01")).toBe("2011-12-01");
+    expect(parseDob("2/30/10")).toBeUndefined();
+    expect(parseDob("spring 2010")).toBeUndefined();
+  });
+
+  it("formats 10-digit phones and keeps anything else as typed", () => {
+    expect(cleanPhone("6175550100")).toBe("(617) 555-0100");
+    expect(cleanPhone("+1 (617) 555-0100")).toBe("(617) 555-0100");
+    expect(cleanPhone("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+    expect(cleanPhone("")).toBeUndefined();
+  });
+
+  it("normalizes bare social handles and ignores placeholders", () => {
+    expect(cleanSocial("jsmith")).toBe("@jsmith");
+    expect(cleanSocial("@j.smith_19")).toBe("@j.smith_19");
+    expect(cleanSocial("instagram.com/jsmith")).toBe("instagram.com/jsmith");
+    expect(cleanSocial("N/A")).toBeUndefined();
+  });
+});
+
+describe("matchRegistrationEvents", () => {
+  const events = [
+    { id: "gm", name: "32nd Annual Girls Major Showcase", year: 2026 },
+    { id: "bm", name: "52nd Annual Boys Major Showcase", year: 2026 },
+    { id: "so", name: "2026 Sophomore Tournament", year: 2026 },
+    { id: "jh", name: "2026 Jr. High Festival", year: 2026 },
+    { id: "bnne", name: "2026 Boys MA/NNE Festival", year: 2026 },
+    { id: "gne", name: "2026 Girls MA/NE Festival", year: 2026 },
+    { id: "bc", name: "2026 Boys Central Festival", year: 2026 },
+    { id: "gc", name: "2026 Girls Central Festival", year: 2026 },
+    { id: "jh25", name: "2025 Jr. High Festival", year: 2025 },
+  ];
+
+  it("pairs each registration event with its festival or showcase", () => {
+    const m = matchRegistrationEvents(
+      ["Girls Major 2026", "Boys Major 2026", "Sophomore 2026", "Jr. High 2026", "Boys MA/NNE 2026", "Girls NE 2026", "Boys Central 2026", "Girls Central 2026"],
+      events,
+    );
+    expect([...m.values()]).toEqual(["gm", "bm", "so", "jh", "bnne", "gne", "bc", "gc"]);
+  });
+
+  it("respects the year and skips values that are not events", () => {
+    const m = matchRegistrationEvents(["Jr. High 2025", "CANCELLED", "2027 Credit", "Major 2026"], events);
+    expect(m.get("Jr. High 2025")).toBe("jh25");
+    expect(m.get("CANCELLED")).toBeNull();
+    expect(m.get("2027 Credit")).toBeNull();
+    // "Major" alone fits both showcases equally: ambiguous, so not guessed.
+    expect(m.get("Major 2026")).toBeNull();
+  });
+});
+
+describe("parseCsv", () => {
+  it("keeps line breaks inside quoted cells in one row", () => {
+    const t = parseCsv('a,b,c\n1,"two\nlines",3\n4,5,6\n');
+    expect(t).toEqual([["a", "b", "c"], ["1", "two\nlines", "3"], ["4", "5", "6"]]);
+  });
+
+  it("still treats a mid-field inch mark as literal and handles CRLF", () => {
+    expect(parseCsv('ht,wt\r\n5\'10",150\r\n')).toEqual([["ht", "wt"], ["5'10\"", "150"]]);
+  });
+
+  it("falls back to line-by-line reading when a quote never closes", () => {
+    expect(parseCsv('a,b\n"oops,1\n2,3')).toEqual([["a", "b"], ["oops,1"], ["2", "3"]]);
   });
 });

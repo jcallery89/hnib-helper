@@ -450,10 +450,31 @@ table.grid.guide-table tr.guide-subhead th {
   border-top: 2px solid var(--hnib-line);
 }
 
+/* Each player is its own tbody (main row + optional contact line), so the
+   zebra striping follows players, not rows. */
+table.grid.guide-table tbody tr:nth-child(even) {
+  background: none;
+}
+
+table.grid.guide-table tbody.guide-player:nth-of-type(even) tr {
+  background: var(--hnib-zebra);
+}
+
+table.grid.guide-table tr.guide-contact td {
+  font-size: 0.78rem;
+  color: var(--hnib-text-dim);
+  padding-top: 0;
+  border-top: none;
+}
+
+.guide-scroll {
+  overflow-x: auto;
+}
+
 @media print {
   @page {
-    size: letter portrait;
-    margin: 0.45in;
+    size: letter landscape;
+    margin: 0.4in;
   }
 
   html,
@@ -483,7 +504,30 @@ table.grid.guide-table tr.guide-subhead th {
   }
 
   .guide-cover {
-    padding-top: 1.6in;
+    padding-top: 0.2in;
+  }
+
+  .guide-logo {
+    height: 72px;
+  }
+
+  .guide-title {
+    font-size: 2.4rem;
+    margin-top: 6pt;
+  }
+
+  .guide-subtitle {
+    margin-bottom: 10pt;
+  }
+
+  table.grid.guide-contents {
+    font-size: 10pt;
+    margin-bottom: 10pt;
+  }
+
+  table.grid.guide-contents th,
+  table.grid.guide-contents td {
+    padding: 2px 8px;
   }
 
   .guide-event {
@@ -493,6 +537,28 @@ table.grid.guide-table tr.guide-subhead th {
 
   .guide-team {
     break-inside: avoid;
+  }
+
+  /* With contact lines a team can outgrow a page: start each team on its own
+     page, keep each player's rows together, and repeat the header. */
+  .guide.with-contacts .guide-team {
+    break-inside: auto;
+  }
+
+  .guide.with-contacts .guide-team + .guide-team {
+    break-before: page;
+  }
+
+  .guide-team-head {
+    break-after: avoid;
+  }
+
+  tbody.guide-player {
+    break-inside: avoid;
+  }
+
+  .guide-scroll {
+    overflow: visible;
   }
 
   table.grid.guide-table {

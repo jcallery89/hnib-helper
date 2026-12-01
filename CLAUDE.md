@@ -35,6 +35,14 @@ teams are tied (skipped for 3+). 4. Goals Against (fewest). 5. Goals For (most).
   3-on-3 OT then shootout. `decidedBy` recorded.
 - Unequal game counts are flagged rather than compared blindly.
 
+## Registrant data (privacy)
+
+The registration import reads contact details (player and parent email/cell,
+social) for the recruiting guide, by JC's decision. It never reads street
+address, ZIP, payment, or notes. This repo is public: never commit registration
+files, exported guides, or anything built from them (`.gitignore` blocks
+`*.csv`/`*.xlsx`).
+
 ## Multiple events at once
 
 The tool is a multi-event workspace. Each synced/imported event is saved under

@@ -73,6 +73,15 @@ describe("buildRecruitingGuide", () => {
     expect(bears.goalies[0]!.summary.savePct).toBe(0.912);
   });
 
+  it("runs events in calendar order when start dates are known", () => {
+    const guide = buildRecruitingGuide([
+      input({ event: event("m", "52nd Annual Boys Major Showcase"), startDate: "2026-07-30T08:00:00" }),
+      input({ event: event("c", "2026 Boys Central Festival"), startDate: "2026-06-13T08:00:00" }),
+      input({ event: event("x", "Undated Event") }),
+    ]);
+    expect(guide.events.map((e) => e.event.id)).toEqual(["c", "m", "x"]);
+  });
+
   it("hides division labels when the event has only one real division", () => {
     const single: Division[] = [{ id: "unassigned", eventId: "e", name: "Unassigned", teamIds: [] }];
     const guide = buildRecruitingGuide([

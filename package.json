@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "html-to-image": "^1.11.11",
     "preact": "^10.22.0"
   },
@@ -21,5 +22,8 @@
     "typescript": "^5.5.4",
     "vite": "^5.4.2",
     "vitest": "^2.0.5"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }

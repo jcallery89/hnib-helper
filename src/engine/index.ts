@@ -23,10 +23,10 @@ export type { BracketResult } from "./playoff/bracket.ts";
 
 export { summarizePlayers, sortByScoring } from "./players/summary.ts";
 export { generateWriteup } from "./players/writeup.ts";
-export { buildRecruitingGuide, guideYears } from "./players/recruitingGuide.ts";
-export type { GuideEventInput, GuideEntry, GuideTeam, GuideEvent, RecruitingGuide } from "./players/recruitingGuide.ts";
+export { buildRecruitingGuide, guideYears, guideColumns, guideEventRows, formatHeight, formatDob } from "./players/recruitingGuide.ts";
+export type { GuideEventInput, GuideEntry, GuideTeam, GuideEvent, RecruitingGuide, GuideColumn, GuideCell, GuideCellKind } from "./players/recruitingGuide.ts";
 export type { WriteupFacts, WriteupGameLine } from "./players/writeup.ts";
-export type { Player, PlayerStatLine, PlayerSummary, PlayerPosition } from "./types.ts";
+export type { Player, PlayerContact, PlayerStatLine, PlayerSummary, PlayerPosition } from "./types.ts";
 
 export { generateMatchups, circleMethodPairs } from "./schedule/matchups.ts";
 export type { MatchupResult } from "./schedule/matchups.ts";

@@ -139,18 +139,38 @@ The HNIB app is built on Tourno. Public read API at `https://hnib.app/api`:
 
 ---
 
-## Registration import (Setup or Players)
+## Recruiting Guide tab
+
+Three steps for a whole season: (1) paste the hnib.app events table (markdown
+links, URLs, or bare ids; `src/io/eventList.ts`) and sync every event in turn,
+each saved under its title; (2) choose the registration CSV once: each
+registration "Event" value is paired with a saved event by name
+(`matchRegistrationEvents`, editable dropdowns) and merged; (3) print/PDF
+(landscape, a contact line under each player) or Download Excel (All Players
+sheet + one sheet per event; `src/io/exportGuideXlsx.ts`, exceljs loaded on
+demand). An "Include contact info" toggle drops contacts from both outputs.
+Events run in calendar order (first game date).
+
+## Registration import (Recruiting Guide, Setup, or Players)
 
 HNIB registration exports (one big multi-event CSV/TSV, or a single-event paste)
 are matched to synced rosters by **team + jersey**, with last name as a safety
 check. Detected by the "Event Team" column; an event picker appears only if the
 file spans multiple events.
 
-- Reads ONLY hockey fields: name, team, jersey, position, shoots, height, weight,
-  hometown (city+state), school, and the YEAR from DOB (full DOB never stored).
-  PII (emails, phones, addresses, payment) is never imported.
-- Tab- and comma-delimited both work; the parser auto-detects the delimiter and
-  treats a mid-field quote (the inch mark in 5'10") as literal.
+- Reads hockey fields (name, team, jersey, position, shoots, height, weight,
+  hometown city+state, school, full DOB, grade/YR, next-season team, hockey
+  level) plus, for the recruiting guide, player email/cell, social handle, and
+  parent/guardian name/email/cell (decided by JC, Dec 2026). Street address,
+  ZIP, payment, balances, notes, and referral columns are never read.
+- The repo is PUBLIC: never commit registration files or exported guides.
+  `.gitignore` blocks `*.csv`, `*.xlsx`, `*.xls` (test fixtures excepted).
+- Tab- and comma-delimited both work; the parser auto-detects the delimiter,
+  allows line breaks inside quoted cells, and treats a mid-field quote (the
+  inch mark in 5'10") as literal.
+- Re-sync keeps registration details (`carryForwardRegistration` in
+  `src/io/sync.ts`): enriched players keep their registration values, and
+  registration-only players stay while their team + jersey is free.
 - Validates fields; flags suspicious values (numeric hometown from a ZIP/City
   swap, out-of-range height/weight/birth year) and falls back to synced data.
 - Match report shows enriched/created counts, name mismatches, unknown teams,
