@@ -32,9 +32,9 @@ jobs:
       SG_SSH_PORT: ${{ secrets.SG_SSH_PORT }}
       SG_DEPLOY_PATH: ${{ secrets.SG_DEPLOY_PATH }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
