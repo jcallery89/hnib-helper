@@ -1,0 +1,5 @@
+# Everything in this folder has a content hash in its file name, so it never
+# changes in place: safe to cache for a year.
+<IfModule mod_headers.c>
+  Header set Cache-Control "public, max-age=31536000, immutable"
+</IfModule>

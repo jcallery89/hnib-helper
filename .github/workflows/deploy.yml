@@ -1,0 +1,99 @@
+# Build, test, and upload the tool to SiteGround on every push to the main
+# working branch (or on demand from the Actions tab: "Run workflow").
+#
+# Stays switched off until the SiteGround SSH secrets are added in GitHub:
+# Settings > Secrets and variables > Actions. See DEPLOY.md for the steps.
+#
+# No cache flush is needed afterwards: the app checks version.json and moves
+# itself onto the new build (see src/io/appVersion.ts).
+
+name: Deploy to SiteGround
+
+on:
+  push:
+    branches: [claude/stoic-babbage-toy386]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-siteground
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SG_SSH_HOST: ${{ secrets.SG_SSH_HOST }}
+      SG_SSH_USER: ${{ secrets.SG_SSH_USER }}
+      SG_SSH_PORT: ${{ secrets.SG_SSH_PORT }}
+      SG_DEPLOY_PATH: ${{ secrets.SG_DEPLOY_PATH }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - name: Check deploy settings
+        id: settings
+        run: |
+          if [ -z "$SG_SSH_HOST" ] || [ -z "$SG_SSH_USER" ] || [ -z "$SG_DEPLOY_PATH" ]; then
+            echo "::notice::Build and tests passed. Upload skipped: SiteGround secrets are not set yet (see DEPLOY.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Guard: never upload into the bare web root, where this tool's
+          # index.html and .htaccess would replace the main site's.
+          case "${SG_DEPLOY_PATH%/}" in
+            */public_html|public_html)
+              echo "::error::SG_DEPLOY_PATH points at public_html itself. Use a subfolder such as .../public_html/tournament"
+              exit 1 ;;
+          esac
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up SSH key
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          SG_SSH_KEY: ${{ secrets.SG_SSH_KEY }}
+          SG_SSH_PASSPHRASE: ${{ secrets.SG_SSH_PASSPHRASE }}
+          SG_KNOWN_HOSTS: ${{ secrets.SG_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SG_SSH_KEY" > ~/.ssh/sg_key
+          chmod 600 ~/.ssh/sg_key
+          # SiteGround-generated keys carry a passphrase; unlock a runner-only copy.
+          if [ -n "$SG_SSH_PASSPHRASE" ]; then
+            ssh-keygen -p -q -P "$SG_SSH_PASSPHRASE" -N "" -f ~/.ssh/sg_key
+          fi
+          if [ -n "$SG_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SG_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${SG_SSH_PORT:-18765}" "$SG_SSH_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+
+      - name: Upload to SiteGround
+        if: steps.settings.outputs.ready == 'true'
+        run: |
+          SSH="ssh -p ${SG_SSH_PORT:-18765} -i $HOME/.ssh/sg_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          DEST="$SG_SSH_USER@$SG_SSH_HOST:${SG_DEPLOY_PATH%/}"
+          $SSH "$SG_SSH_USER@$SG_SSH_HOST" "mkdir -p '${SG_DEPLOY_PATH%/}/assets'"
+          # Hashed assets first, then the page and version.json last, so a
+          # visitor never gets an index.html that points at missing files.
+          # Nothing is deleted on the server: old hashed assets are harmless
+          # and keep any still-open tab working.
+          rsync -rlz --chmod=D755,F644 -e "$SSH" dist/assets/ "$DEST/assets/"
+          rsync -rlz --chmod=D755,F644 -e "$SSH" --exclude assets dist/ "$DEST/"
+          echo "Deployed build $(cat dist/version.json)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/sg_key

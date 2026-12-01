@@ -11,6 +11,14 @@ import {
   setActiveEventId,
 } from "./io/session.ts";
 import { fullSync } from "./io/sync.ts";
+import {
+  BUILD_ID,
+  cleanBuildParam,
+  decideUpdate,
+  fetchLatestBuild,
+  lastAttemptedBuild,
+  reloadToBuild,
+} from "./io/appVersion.ts";
 import { brandUrls } from "./render/brand.ts";
 import { analyze } from "./ui/state/store.ts";
 import { ResultsView } from "./ui/views/ResultsView.tsx";
@@ -37,6 +45,8 @@ const TABS: Array<{ key: TabKey; label: string }> = [
 
 // Re-sync cadence for tournament days.
 const AUTO_SYNC_MS = 3 * 60 * 1000;
+// How often an open tab checks the server for a newer deploy of the tool.
+const UPDATE_CHECK_MS = 5 * 60 * 1000;
 
 // Resolve which event to open: a ?event= URL pin (so a tab can be locked to one
 // festival) wins, then the last active event, then the first saved one, then a
@@ -78,6 +88,33 @@ export function App() {
 
   // Keep the URL pinned to the active event from first paint.
   useEffect(() => pinUrl(boot.activeId), [boot.activeId]);
+
+  // Self-update after a deploy. On open, a stale cached page jumps straight to
+  // the new build; in an already-open tab the operator gets a bar and picks
+  // the moment (all event data is saved, so updating loses nothing).
+  const [updateTo, setUpdateTo] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    async function check(atBoot: boolean) {
+      const latest = await fetchLatestBuild();
+      if (cancelled) return;
+      const decision = decideUpdate(BUILD_ID, latest, { atBoot, attempted: lastAttemptedBuild() });
+      if (decision === "reload" && latest) reloadToBuild(latest);
+      else if (decision === "prompt") setUpdateTo(latest);
+      else if (atBoot) cleanBuildParam();
+    }
+    check(true);
+    const timer = setInterval(() => check(false), UPDATE_CHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   const analysis = useMemo(() => analyze(dataset, asOf), [dataset, asOf]);
 
@@ -194,6 +231,15 @@ export function App() {
           <span class="meta">HNIB Tournament Expert</span>
         </div>
       </header>
+
+      {updateTo && (
+        <div class="update-bar no-print">
+          <span>A new version of the tool is ready. Your events and results are saved.</span>
+          <button class="btn primary" onClick={() => reloadToBuild(updateTo)}>
+            Update now
+          </button>
+        </div>
+      )}
 
       <nav class="tabs no-print">
         {TABS.map((t) => (

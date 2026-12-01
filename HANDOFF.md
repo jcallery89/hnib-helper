@@ -18,12 +18,17 @@ npm test           # full test suite (vitest)
 npm run build      # type-check + static bundle into dist/
 ```
 
-**Deploy (SiteGround):** `npm run build`, then upload the contents of `dist/`
-into `public_html/tournament` (or any folder) via Site Tools -> File Manager.
-`base: './'` in `vite.config.ts` keeps asset paths relative so it works in any
-folder. After uploading: **Site Tools -> Speed -> Caching -> Flush Cache**, then
-hard-refresh (Ctrl+F5). `dist/` also contains `hnib-proxy.php`, an optional
-read-only relay (see "Live sync").
+**Deploy (SiteGround):** automatic. `.github/workflows/deploy.yml` tests,
+builds, and uploads over SSH on every push to `claude/stoic-babbage-toy386`
+(or "Run workflow" in the Actions tab), once the `SG_*` secrets are set; see
+`DEPLOY.md`. No cache flush or hard refresh: each build publishes
+`version.json` and the app (`src/io/appVersion.ts`) reloads itself onto a newer
+build, or shows an "Update now" bar in a tab that is already open. `dist/`
+ships `.htaccess` files (page never cached, hashed `assets/` cached a year).
+Manual fallback: upload the contents of `dist/` (dotfiles included) into
+`public_html/tournament`. `base: './'` keeps asset paths relative so it works
+in any folder. `dist/` also contains `hnib-proxy.php`, an optional read-only
+relay (see "Live sync").
 
 Stack: Vite + TypeScript + Preact, Vitest, `html-to-image` for PNG export.
 ~84 tests currently pass.

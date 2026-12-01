@@ -45,10 +45,15 @@ the sample, import/export results CSV, or change event settings.
 
 The build is static files plus one optional PHP helper - no database, no Node.
 
-1. `npm run build`
-2. Upload everything inside `dist/` to `public_html` (or a subfolder like
-   `public_html/tournament/`) via SiteGround File Manager or SFTP.
-3. Open the site. That is the entire deploy.
+Pushing to `claude/stoic-babbage-toy386` deploys automatically through GitHub
+Actions (`.github/workflows/deploy.yml`) once the SiteGround SSH secrets are
+set. See `DEPLOY.md` for the one-time setup. No cache flush is ever needed:
+each build publishes `version.json`, and the app reloads itself onto a newer
+build (or offers an "Update now" bar in a tab that is already open).
+
+Manual fallback: `npm run build`, then upload everything inside `dist/`,
+including the `.htaccess` files and `version.json`, to a subfolder like
+`public_html/tournament/` via SiteGround File Manager or SFTP.
 
 `dist/` includes `hnib-proxy.php`, a read-only relay used by the "Sync from
 hnib.app" button when the browser cannot call `hnib.app/api` directly (CORS).

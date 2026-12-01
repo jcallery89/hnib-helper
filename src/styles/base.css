@@ -306,6 +306,21 @@ footer.foot {
   font-size: 0.8rem;
 }
 
+/* Shown when a newer deploy of the tool is on the server. */
+.update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  background: var(--hnib-navy);
+  color: var(--hnib-white);
+  border-radius: var(--radius);
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  font-weight: 600;
+}
+
 /* Recruiting guide - a print-first document. On screen it previews inside the
    app; in print the app chrome is hidden and each event starts a new page. */
 .guide {

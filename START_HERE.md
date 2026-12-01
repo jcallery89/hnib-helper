@@ -29,8 +29,9 @@ will see nothing. Always work from the branch.
 
 ## Reminders
 - Keep committing/pushing to `claude/stoic-babbage-toy386` so history stays in one place.
-- Every deploy: `npm run build`, then upload the contents of `dist/` to
-  `public_html/tournament`, flush SiteGround cache, hard-refresh.
+- Deploys are automatic: pushing to `claude/stoic-babbage-toy386` builds and
+  uploads to SiteGround (setup in `DEPLOY.md`). The app updates itself, so no
+  cache flush or hard refresh.
 - Your tool data (events, scores, All-Star flags) lives in your browser on
   SiteGround, not in the code - starting a new chat never touches it.
 - The 2025 Jr. High event id is `63655fc1-1db9-46a5-a948-44f63d297810`.
