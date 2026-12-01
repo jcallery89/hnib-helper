@@ -46,18 +46,20 @@ jobs:
       - name: Check deploy settings
         id: settings
         run: |
-          if [ -z "$SG_SSH_HOST" ] || [ -z "$SG_SSH_USER" ] || [ -z "$SG_DEPLOY_PATH" ]; then
-            echo "::notice::Build and tests passed. Upload skipped: SiteGround secrets are not set yet (see DEPLOY.md)."
+          missing=""
+          for v in SG_SSH_HOST SG_SSH_USER SG_DEPLOY_PATH; do
+            [ -z "${!v}" ] && missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            msg="Upload skipped: these secrets are missing or misnamed:$missing (see DEPLOY.md)."
+            # A hand-started run is meant to deploy, so make it fail loudly.
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::$msg"; exit 1
+            fi
+            echo "::notice::$msg"
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Guard: never upload into the bare web root, where this tool's
-          # index.html and .htaccess would replace the main site's.
-          case "${SG_DEPLOY_PATH%/}" in
-            */public_html|public_html)
-              echo "::error::SG_DEPLOY_PATH points at public_html itself. Use a subfolder such as .../public_html/tournament"
-              exit 1 ;;
-          esac
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up SSH key
@@ -84,15 +86,42 @@ jobs:
         if: steps.settings.outputs.ready == 'true'
         run: |
           SSH="ssh -p ${SG_SSH_PORT:-18765} -i $HOME/.ssh/sg_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-          DEST="$SG_SSH_USER@$SG_SSH_HOST:${SG_DEPLOY_PATH%/}"
-          $SSH "$SG_SSH_USER@$SG_SSH_HOST" "mkdir -p '${SG_DEPLOY_PATH%/}/assets'"
+          # Resolve the folder on the server and refuse anything the web server
+          # would not serve (or the website root itself). The script lists the
+          # account's real web roots when the path is wrong.
+          if ! out=$($SSH "$SG_SSH_USER@$SG_SSH_HOST" "bash -s -- $(printf '%q' "${SG_DEPLOY_PATH%/}")" < scripts/sg-resolve-path.sh); then
+            echo "$out"
+            echo "::error::SG_DEPLOY_PATH is wrong: $(echo "$out" | head -1)"
+            exit 1
+          fi
+          TARGET="${out#OK }"
+          DEST="$SG_SSH_USER@$SG_SSH_HOST:$TARGET"
           # Hashed assets first, then the page and version.json last, so a
           # visitor never gets an index.html that points at missing files.
           # Nothing is deleted on the server: old hashed assets are harmless
           # and keep any still-open tab working.
           rsync -rlz --chmod=D755,F644 -e "$SSH" dist/assets/ "$DEST/assets/"
           rsync -rlz --chmod=D755,F644 -e "$SSH" --exclude assets dist/ "$DEST/"
-          echo "Deployed build $(cat dist/version.json)" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Deployed build $(cat dist/version.json)"
+            echo ""
+            echo "Server folder: \`$TARGET\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm the live site serves this build
+        if: steps.settings.outputs.ready == 'true' && vars.SG_SITE_URL != ''
+        env:
+          SG_SITE_URL: ${{ vars.SG_SITE_URL }}
+        run: |
+          want=$(cat dist/version.json)
+          url="${SG_SITE_URL%/}/version.json?t=$(date +%s)"
+          got=$(curl -fsSL --retry 3 --retry-delay 5 "$url" || true)
+          if [ "$got" != "$want" ]; then
+            echo "::error::$url did not return this build. Expected $want but got: ${got:0:200}"
+            echo "The files uploaded, but that address is served from a different folder. Check SG_DEPLOY_PATH against the Server folder shown above."
+            exit 1
+          fi
+          echo "Live check passed: $url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove SSH key
         if: always()

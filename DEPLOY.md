@@ -56,11 +56,31 @@ On GitHub: the repository > **Settings** > **Secrets and variables** >
 Secrets are encrypted by GitHub and never shown in logs, and the repository
 being public does not expose them.
 
+Then, on the same page, open the **Variables** tab > **New repository
+variable** and add `SG_SITE_URL` with the tool's web address, for example
+`https://YOUR-DOMAIN/tournament`. After every upload the workflow loads
+`version.json` from that address and fails if the live site is not serving the
+new build, so a green check always means the site really updated.
+
 ### 4. Test it
 
 Actions tab > **Deploy to SiteGround** > **Run workflow**. A green check means
 the site is live; the run summary shows the build that was deployed. If the
 upload step fails, the log says which part (key, host, or path) was rejected.
+
+## If something goes wrong
+
+Open the failed run in the Actions tab; the red step says what to fix.
+
+- **"these secrets are missing or misnamed"**: the names must match the table
+  above exactly (all capitals, underscores).
+- **"SG_DEPLOY_PATH is wrong: NOT SERVED"**: the log lists the web roots on
+  your account. Set `SG_DEPLOY_PATH` to one of them plus `/tournament`.
+- **"did not return this build"**: the upload worked but the address in
+  `SG_SITE_URL` is served from another folder. Compare it with the
+  "Server folder" line in the run summary.
+- **Permission denied (publickey)**: the key or its password is wrong; copy
+  the private key again including the BEGIN and END lines.
 
 ## Day to day
 
