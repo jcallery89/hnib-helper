@@ -29,6 +29,25 @@ export function decideUpdate(
   return "prompt";
 }
 
+/**
+ * Human-readable label for a build id like "20261201T175420Z", in the viewer's
+ * local time. Returns null for the dev server or an unrecognized id.
+ */
+export function buildLabel(id: string, locale?: string, timeZone?: string): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(id);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s] = m;
+  const date = new Date(Date.UTC(+y!, +mo! - 1, +d!, +h!, +mi!, +s!));
+  return date.toLocaleString(locale, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  });
+}
+
 /** The current URL with the cache-busting build param set (other params kept). */
 export function urlForBuild(href: string, build: string): string {
   const url = new URL(href);

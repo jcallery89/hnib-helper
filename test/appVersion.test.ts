@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideUpdate, urlForBuild, urlWithoutBuildParam } from "../src/io/appVersion.ts";
+import { buildLabel, decideUpdate, urlForBuild, urlWithoutBuildParam } from "../src/io/appVersion.ts";
 
 describe("decideUpdate", () => {
   const boot = { atBoot: true, attempted: null };
@@ -38,5 +38,16 @@ describe("build URL param", () => {
   it("strips only the build param, and reports when there is none", () => {
     expect(urlWithoutBuildParam("https://x.com/t/?event=abc&v=b2")).toBe("https://x.com/t/?event=abc");
     expect(urlWithoutBuildParam("https://x.com/t/?event=abc")).toBeNull();
+  });
+});
+
+describe("buildLabel", () => {
+  it("formats a build id as a readable date and time", () => {
+    expect(buildLabel("20261201T175420Z", "en-US", "America/New_York")).toBe("Dec 1, 2026, 12:54 PM");
+  });
+
+  it("returns null for the dev server or an unknown id", () => {
+    expect(buildLabel("dev")).toBeNull();
+    expect(buildLabel("garbage")).toBeNull();
   });
 });

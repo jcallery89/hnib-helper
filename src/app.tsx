@@ -13,6 +13,7 @@ import {
 import { fullSync } from "./io/sync.ts";
 import {
   BUILD_ID,
+  buildLabel,
   cleanBuildParam,
   decideUpdate,
   fetchLatestBuild,
@@ -318,6 +319,7 @@ export function App() {
 
       <footer class="foot no-print">
         Get Seen. Get Recruited. PlayHNIB.com. - @hockey.night
+        {buildLabel(BUILD_ID) && <span class="build-stamp">Version: {buildLabel(BUILD_ID)}</span>}
       </footer>
     </div>
   );

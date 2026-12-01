@@ -306,6 +306,10 @@ footer.foot {
   font-size: 0.8rem;
 }
 
+footer.foot .build-stamp {
+  float: right;
+}
+
 /* Shown when a newer deploy of the tool is on the server. */
 .update-bar {
   display: flex;
