@@ -64,12 +64,21 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
   const players: Player[] = [];
   const byApiId = new Map<string, Player>();
   const byNumber = new Map<number, Player>();
+  // hnib.app occasionally lists the same player twice under two ids. Keep one
+  // entry and route the duplicate id's stat line to it.
+  const byIdentity = new Map<string, Player>();
 
   for (const rp of team.Players ?? []) {
     const jersey = jerseyOf(rp.Number);
     const firstName = (rp.FirstName ?? "").trim();
     const lastName = (rp.LastName ?? "").trim();
     if (!firstName && !lastName && jersey === null) continue;
+    const identity = `${jersey ?? ""}|${firstName.toLowerCase()}|${lastName.toLowerCase()}`;
+    const twin = byIdentity.get(identity);
+    if (twin) {
+      if (rp.ID) byApiId.set(rp.ID, twin);
+      continue;
+    }
 
     const player: Player = {
       id: rp.ID?.trim() || `p-${teamId}-${jersey ?? slug(`${firstName}-${lastName}`)}`,
@@ -85,11 +94,13 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
       hometown: rp.Hometown?.trim() || undefined,
     };
     players.push(player);
+    byIdentity.set(identity, player);
     if (rp.ID) byApiId.set(rp.ID, player);
     if (jersey !== null && !byNumber.has(jersey)) byNumber.set(jersey, player);
   }
 
   const stats: PlayerStatLine[] = [];
+  const statIndex = new Map<string, number>(); // player id -> index in stats
   for (const bp of team.BoxPlayers ?? []) {
     const player =
       (bp.ID ? byApiId.get(bp.ID) : undefined) ??
@@ -103,7 +114,7 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
     if (isGoalie && !player.position) player.position = "G";
     const shots = num(bp.Shots);
     const saves = num(bp.Saves);
-    stats.push({
+    const line: PlayerStatLine = {
       playerId: player.id,
       gameId: null,
       gp: num(bp.GP),
@@ -120,7 +131,15 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
             ...(typeof bp.SVPCT === "number" ? { savePct: bp.SVPCT } : {}),
           }
         : {}),
-    });
+    };
+    // A duplicate listing's line replaces the first only if it has more games.
+    const at = statIndex.get(player.id);
+    if (at === undefined) {
+      statIndex.set(player.id, stats.length);
+      stats.push(line);
+    } else if ((line.gp ?? 0) > (stats[at]!.gp ?? 0)) {
+      stats[at] = line;
+    }
   }
 
   return { players, stats, warnings };

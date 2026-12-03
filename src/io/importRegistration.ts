@@ -512,6 +512,8 @@ function teamTokens(name: string): string[] {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    // Coach initials in brackets ("Coastal (D.C.)") are not part of the name.
+    .replace(/\([^)]*\)/g, " ")
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
     .split(" ")
@@ -539,12 +541,20 @@ export function makeTeamResolver<T extends { name: string }>(
     if (exact.length === 1) out = { team: exact[0]!.team, fuzzy: false };
     else if (tokens.length > 0) {
       const set = new Set(tokens);
-      const near = keyed.filter((k) => {
-        if (k.tokens.length === 0) return false;
-        const kset = new Set(k.tokens);
-        return tokens.every((t) => kset.has(t)) || k.tokens.every((t) => set.has(t));
-      });
-      if (near.length === 1) out = { team: near[0]!.team, fuzzy: true };
+      // Festival exports add the coach ("LAVALLEE-BLACK" for team "Black").
+      // When several teams fit ("Atlantic" and "Mid-Atlantic" both fit
+      // "Mid-Atlantic"), the one sharing the most words wins; a tie is no match.
+      const near = keyed
+        .filter((k) => {
+          if (k.tokens.length === 0) return false;
+          const kset = new Set(k.tokens);
+          return tokens.every((t) => kset.has(t)) || k.tokens.every((t) => set.has(t));
+        })
+        .map((k) => ({ k, shared: k.tokens.filter((t) => set.has(t)).length }))
+        .sort((a, b) => b.shared - a.shared);
+      if (near.length === 1 || (near.length > 1 && near[0]!.shared > near[1]!.shared)) {
+        out = { team: near[0]!.k.team, fuzzy: true };
+      }
     }
     cache.set(name, out);
     return out;

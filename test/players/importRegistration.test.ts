@@ -375,3 +375,19 @@ describe("jerseyOf", () => {
     expect(jerseyOf(null)).toBeNull();
   });
 });
+
+describe("makeTeamResolver", () => {
+  it("pairs festival and showcase team labels with the event's team names", async () => {
+    const { makeTeamResolver } = await import("../../src/io/importRegistration.ts");
+    const teams = ["Black", "Gold", "Atlantic", "Mid-Atlantic", "Coastal", "Central/West", "Central"].map((name) => ({ name }));
+    const r = makeTeamResolver(teams);
+    expect(r("LAVALLEE-BLACK")?.team.name).toBe("Black");
+    expect(r("ZOBLER_WHITE")).toBeNull();
+    expect(r("GOLD-GOOGINS")?.team.name).toBe("Gold");
+    expect(r("Coastal (D.C.)")).toEqual({ team: { name: "Coastal" }, fuzzy: false });
+    expect(r("Mid-Atlantic (G.M.)")?.team.name).toBe("Mid-Atlantic");
+    expect(r("Atlantic (B.P.)")?.team.name).toBe("Atlantic");
+    expect(r("Central/West")).toEqual({ team: { name: "Central/West" }, fuzzy: false });
+    expect(r("Central (P.B.)")?.team.name).toBe("Central");
+  });
+});

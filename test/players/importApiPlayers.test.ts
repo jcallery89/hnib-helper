@@ -99,3 +99,24 @@ describe("parsePlayerProfile", () => {
     expect(parsePlayerProfile('{"Player":{}}')).toEqual([]);
   });
 });
+
+describe("parseTeamRoster duplicates", () => {
+  it("collapses a player listed twice under two ids and keeps one stat line", () => {
+    const json = JSON.stringify({
+      Players: [
+        { ID: "id-a", FirstName: "Maya", LastName: "Ames", Number: 17 },
+        { ID: "id-b", FirstName: "Maya", LastName: "Ames", Number: "17" },
+        { ID: "id-c", FirstName: "Nora", LastName: "Lee", Number: 4 },
+      ],
+      BoxPlayers: [
+        { ID: "id-a", Number: 17, GP: 0, Goals: 0, Assists: 0 },
+        { ID: "id-b", Number: 17, GP: 3, Goals: 2, Assists: 1 },
+        { ID: "id-c", Number: 4, GP: 3, Goals: 0, Assists: 1 },
+      ],
+    });
+    const { players, stats } = parseTeamRoster(json, "t", "ev");
+    expect(players.map((p) => p.id)).toEqual(["id-a", "id-c"]);
+    expect(stats.filter((s) => s.playerId === "id-a")).toEqual([expect.objectContaining({ gp: 3, goals: 2 })]);
+    expect(stats).toHaveLength(2);
+  });
+});
