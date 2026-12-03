@@ -295,3 +295,83 @@ describe("parseCsv", () => {
     expect(parseCsv('a,b\n"oops,1\n2,3')).toEqual([["a", "b"], ["oops,1"], ["2", "3"]]);
   });
 });
+
+describe("mergeRegistration: matching when numbers or team names differ", () => {
+  const roster = (extra: Player[] = []): Player[] => [
+    { id: "a1", eventId: "ev-1", teamId: "t-mid", jersey: 9, firstName: "Jack", lastName: "Sullivan" },
+    { id: "a2", eventId: "ev-1", teamId: "t-mid", jersey: 14, firstName: "Liam", lastName: "MacDonald" },
+    { id: "a3", eventId: "ev-1", teamId: "t-bay", jersey: 3, firstName: "Owen", lastName: "Price" },
+    ...extra,
+  ];
+
+  it("matches by name when the registered jersey differs from the roster", () => {
+    const csv = [HEADER, row({ "Event Team": "Middlesex", "#": "19", "First Name": "Jack", "Last Name": "Sullivan", Wt: "150" })].join("\n");
+    const { players, report } = mergeRegistration(baseDataset(roster()), csv, "Jr. High 2025");
+    expect(report.matched).toBe(1);
+    expect(report.nameMismatches).toEqual([]);
+    const jack = players.find((p) => p.id === "a1")!;
+    expect(jack.weightLbs).toBe(150);
+    expect(jack.jersey).toBe(9); // the roster number wins
+  });
+
+  it("pairs a team name that differs in punctuation or extra words", () => {
+    const ds = baseDataset(roster());
+    ds.teams[1]!.name = "Bay State Jr. Breakers";
+    const csv = [HEADER, row({ "Event Team": "Bay State Jr Breakers 2011s", "#": "3", "First Name": "Owen", "Last Name": "Price", Wt: "160" })].join("\n");
+    const { players, report } = mergeRegistration(ds, csv, "Jr. High 2025");
+    expect(report.unknownTeams).toEqual([]);
+    expect(report.teamMatches).toHaveLength(1);
+    expect(players.find((p) => p.id === "a3")!.weightLbs).toBe(160);
+  });
+
+  it("finds a player listed under a different team, by full name", () => {
+    const csv = [HEADER, row({ "Event Team": "Somewhere Else", "#": "3", "First Name": "Owen", "Last Name": "Price", Wt: "160" })].join("\n");
+    const { players, report } = mergeRegistration(baseDataset(roster()), csv, "Jr. High 2025");
+    expect(report.matched).toBe(1);
+    expect(report.unknownTeams).toEqual([]);
+    expect(report.movedTeams[0]).toContain("Bay State");
+    expect(players.find((p) => p.id === "a3")!.weightLbs).toBe(160);
+  });
+
+  it("accepts nicknames and surname typos, and separates siblings", () => {
+    const csv = [HEADER,
+      row({ "Event Team": "Middlesex", "#": "14", "First Name": "Liam", "Last Name": "McDonald", Wt: "140" }),
+      row({ "Event Team": "Middlesex", "#": "2", "First Name": "Ben", "Last Name": "Sullivan", Wt: "130" }),
+      row({ "Event Team": "Middlesex", "#": "9", "First Name": "Jack", "Last Name": "Sullivan", Wt: "150" }),
+    ].join("\n");
+    const sib: Player = { id: "a4", eventId: "ev-1", teamId: "t-mid", jersey: 2, firstName: "Benjamin", lastName: "Sullivan" };
+    const { players, report } = mergeRegistration(baseDataset(roster([sib])), csv, "Jr. High 2025");
+    expect(report.matched).toBe(3);
+    expect(players.find((p) => p.id === "a2")!.weightLbs).toBe(140);
+    expect(players.find((p) => p.id === "a4")!.weightLbs).toBe(130);
+    expect(players.find((p) => p.id === "a1")!.weightLbs).toBe(150);
+  });
+
+  it("fills a blank roster jersey from registration", () => {
+    const blank: Player = { id: "b1", eventId: "ev-1", teamId: "t-bay", jersey: null, firstName: "Ava", lastName: "Reed" };
+    const csv = [HEADER, row({ "Event Team": "Bay State", "#": "21", "First Name": "Ava", "Last Name": "Reed" })].join("\n");
+    const { players } = mergeRegistration(baseDataset([blank]), csv, "Jr. High 2025");
+    expect(players.find((p) => p.id === "b1")!.jersey).toBe(21);
+    expect(players).toHaveLength(1);
+  });
+
+  it("reports registrants missing from a synced roster instead of adding them", () => {
+    const csv = [HEADER, row({ "Event Team": "Middlesex", "#": "30", "First Name": "Zed", "Last Name": "Nobody" })].join("\n");
+    const { players, report } = mergeRegistration(baseDataset(roster()), csv, "Jr. High 2025");
+    expect(report.created).toBe(0);
+    expect(report.notOnRoster).toEqual(["Middlesex #30 Zed Nobody"]);
+    expect(players).toHaveLength(3);
+  });
+});
+
+describe("jerseyOf", () => {
+  it("reads numbers and numeric text, rejects the rest", async () => {
+    const { jerseyOf } = await import("../../src/io/importApiPlayers.ts");
+    expect(jerseyOf(12)).toBe(12);
+    expect(jerseyOf("12")).toBe(12);
+    expect(jerseyOf(" #7 ")).toBe(7);
+    expect(jerseyOf("")).toBeNull();
+    expect(jerseyOf("A")).toBeNull();
+    expect(jerseyOf(null)).toBeNull();
+  });
+});

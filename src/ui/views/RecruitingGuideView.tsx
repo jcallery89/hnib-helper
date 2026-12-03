@@ -42,7 +42,9 @@ interface ImportLine {
   eventName: string;
   matched: number;
   created: number;
-  problems: string[];
+  /** Synced roster size before the import, for "matched N of M". */
+  rosterSize: number;
+  problems: Array<{ text: string; items: string[] }>;
 }
 
 // The season's recruiting guide, built in three steps: sync the season's events
@@ -134,20 +136,23 @@ export function RecruitingGuideView({ dataset, events, onStorageChanged }: Props
       if (!eventId) continue;
       const ds = loadEvent(eventId);
       if (!ds) continue;
+      const rosterSize = ds.players?.length ?? 0;
       const { players, report } = mergeRegistration(ds, regCsv, regEvent);
       ds.players = players;
       saveEvent(ds);
-      const problems: string[] = [];
-      if (report.unknownTeams.length) {
-        problems.push(`Teams not found in this event: ${report.unknownTeams.join(", ")}.`);
-      }
-      if (report.nameMismatches.length) {
-        problems.push(`${report.nameMismatches.length} jersey numbers belong to a different name on the app roster (left unchanged): ${report.nameMismatches.slice(0, 3).join(" ")}${report.nameMismatches.length > 3 ? " ..." : ""}`);
-      }
-      if (report.unassigned.length) problems.push(`${report.unassigned.length} registrants have no team or jersey yet.`);
-      if (report.unmatchedAppPlayers.length) problems.push(`${report.unmatchedAppPlayers.length} app roster spots have no registration.`);
-      if (report.suspicious.length) problems.push(`${report.suspicious.length} values looked off and were skipped.`);
-      out.push({ regEvent, eventName: ds.event.name, matched: report.matched, created: report.created, problems });
+      const problems: ImportLine["problems"] = [];
+      const add = (items: string[], text: string) => {
+        if (items.length) problems.push({ text, items });
+      };
+      add(report.unknownTeams, `${report.unknownTeams.length} registration team names match no team in this event`);
+      add(report.notOnRoster, `${report.notOnRoster.length} registrants are not on their team's roster (not added)`);
+      add(report.nameMismatches, `${report.nameMismatches.length} jersey numbers belong to a different name on the roster (left unchanged)`);
+      add(report.unmatchedAppPlayers, `${report.unmatchedAppPlayers.length} roster players have no registration`);
+      add(report.unassigned, `${report.unassigned.length} registrants have no team or jersey`);
+      add(report.movedTeams, `${report.movedTeams.length} matched on a different team than registered`);
+      add(report.teamMatches, `${report.teamMatches.length} team names paired by close match`);
+      add(report.suspicious, `${report.suspicious.length} values looked off and were skipped`);
+      out.push({ regEvent, eventName: ds.event.name, matched: report.matched, created: report.created, rosterSize, problems });
     }
     setImportLines(out);
     onStorageChanged();
@@ -317,10 +322,26 @@ export function RecruitingGuideView({ dataset, events, onStorageChanged }: Props
               {importLines.map((l) => (
                 <tr key={l.regEvent}>
                   <td>{l.eventName}</td>
-                  <td class="num">{l.matched}</td>
+                  <td class="num">
+                    {l.matched}
+                    {l.rosterSize > 0 && <span class="note"> of {l.rosterSize}</span>}
+                  </td>
                   <td class="num">{l.created}</td>
                   <td>
-                    {l.problems.length === 0 ? <span class="note">Clean</span> : l.problems.map((p) => <div class="note" key={p}>{p}</div>)}
+                    {l.problems.length === 0 ? (
+                      <span class="note">Clean</span>
+                    ) : (
+                      l.problems.map((p) => (
+                        <details key={p.text} class="import-detail">
+                          <summary class="note">{p.text}</summary>
+                          <ul>
+                            {p.items.map((item, i) => (
+                              <li key={i}>{item}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      ))
+                    )}
                   </td>
                 </tr>
               ))}

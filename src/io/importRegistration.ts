@@ -46,6 +46,9 @@ export interface RegistrationReport {
   unassigned: string[]; // registration rows with no team or no jersey
   unknownTeams: string[]; // registration team names not found in this event
   unmatchedAppPlayers: string[]; // app roster spots with no registration row
+  notOnRoster: string[]; // registrants missing from their team's synced roster
+  movedTeams: string[]; // matched by name on a different team than registered
+  teamMatches: string[]; // registration team names paired by close match, not exact
   suspicious: string[]; // values that failed a sanity check (e.g. numeric hometown)
   warnings: string[];
 }
@@ -93,11 +96,19 @@ export function listRegistrationEvents(csv: string): string[] {
 /**
  * Merge one event's registration rows into the dataset's players.
  *
- * Matching is by team name + jersey number, with the last name as the safety
- * check: a row that lands on an app roster spot with a DIFFERENT last name is
- * flagged and left untouched rather than silently merged. Matched players keep
- * their app identity (id, team, jersey - so game-log fetches keep working) and
- * gain the registration bio. Rows with no app counterpart become new players.
+ * Matching is by NAME first, since jersey numbers and team spellings often
+ * differ between registration and the event roster:
+ *   1. the team is found by exact name, else by a close unique match
+ *      ("Boston Jr. Eagles" and "Boston Jr Eagles Hockey" pair up);
+ *   2. on that team, the player with the same last name (first name or jersey
+ *      agreeing), else a same-first-name jersey holder whose last name is a
+ *      near miss (a typo);
+ *   3. anywhere in the event, a unique exact first + last name.
+ * A row that lands on a jersey already held by a DIFFERENT name is flagged and
+ * left untouched. Matched players keep their app identity (id, team, jersey -
+ * so game-log fetches keep working) and gain the registration bio. A row with
+ * no match becomes a new player only when its team has no synced roster yet;
+ * otherwise it is reported as not on the roster.
  */
 export function mergeRegistration(
   dataset: Dataset,
@@ -111,6 +122,9 @@ export function mergeRegistration(
     unassigned: [],
     unknownTeams: [],
     unmatchedAppPlayers: [],
+    notOnRoster: [],
+    movedTeams: [],
+    teamMatches: [],
     suspicious: [],
     warnings: [],
   };
@@ -134,14 +148,16 @@ export function mergeRegistration(
   }
   const doFilter = col.event >= 0 && !!eventFilter && eventFilter.trim() !== "";
 
-  const teamByName = new Map(dataset.teams.map((t) => [normalize(t.name), t]));
   const players = (dataset.players ?? []).map((p) => ({ ...p }));
-  const preexistingIds = new Set(players.map((p) => p.id));
+  const appPlayers = players.slice(); // the synced roster, before any rows are added
+  const preexistingIds = new Set(appPlayers.map((p) => p.id));
+  const rosteredTeams = new Set(appPlayers.map((p) => p.teamId));
   const byTeamJersey = new Map(
     players.filter((p) => p.jersey !== null).map((p) => [`${p.teamId}#${p.jersey}`, p]),
   );
-  const touched = new Set<string>();
+  const claimed = new Set<string>();
   const unknownTeams = new Set<string>();
+  const teamResolver = makeTeamResolver(dataset.teams);
   const cell = (row: string[], k: SafeCol) => (col[k] >= 0 ? (row[col[k]] ?? "").trim() : "");
 
   for (let r = 1; r < table.length; r++) {
@@ -154,61 +170,85 @@ export function mergeRegistration(
     const jersey = parseJersey(cell(row, "jersey"));
     const fullName = `${first} ${last}`.trim() || `row ${r + 1}`;
 
-    if (!teamName || jersey === null) {
-      report.unassigned.push(fullName);
-      continue;
-    }
-    const team = teamByName.get(normalize(teamName));
-    if (!team) {
-      unknownTeams.add(teamName);
-      continue;
-    }
+    const resolved = teamName ? teamResolver(teamName) : null;
+    const team = resolved?.team ?? null;
+    if (resolved && resolved.fuzzy) report.teamMatches.push(`"${teamName}" read as ${team!.name}`);
 
+    const existing = findAppPlayer(appPlayers, preexistingIds, claimed, byTeamJersey, team, first, last, jersey);
     const { fields, suspect } = cleanBio((k) => cell(row, k), dataset.event.year);
-    const where = `${team.name} #${jersey} ${fullName}`.trim();
 
-    const existing = byTeamJersey.get(`${team.id}#${jersey}`);
     if (existing) {
-      const appLast = existing.lastName.trim();
-      if (appLast && last && normalize(appLast) !== normalize(last)) {
-        report.nameMismatches.push(
-          `${team.name} #${jersey}: registration says ${fullName}, app roster says ${existing.firstName} ${existing.lastName}.`,
-        );
-        touched.add(existing.id);
-        continue;
-      }
+      const where = `${teamNameOf(dataset, existing.teamId)} #${existing.jersey ?? jersey ?? "?"} ${fullName}`.trim();
       // Only valid registration fields overwrite; anything missing or flagged
       // falls back to the value the hnib.app (Tourno) sync already provided.
       Object.assign(existing, fields);
       for (const s of suspect) {
-        const had = (existing as Record<string, unknown>)[s.key] != null && !(s.key in fields);
+        const had = (existing as unknown as Record<string, unknown>)[s.key] != null && !(s.key in fields);
         report.suspicious.push(`${where}: ${s.label} "${s.raw}" looks off; ${had ? "kept the synced value" : "left blank"}.`);
       }
       if (!existing.firstName && first) existing.firstName = first;
       if (!existing.lastName && last) existing.lastName = last;
-      touched.add(existing.id);
-      report.matched++;
-    } else {
-      players.push({
-        id: `p-${team.id}-${jersey}`,
-        eventId: dataset.event.id,
-        teamId: team.id,
-        jersey,
-        firstName: first,
-        lastName: last,
-        ...fields,
-      });
-      for (const s of suspect) {
-        report.suspicious.push(`${where}: ${s.label} "${s.raw}" looks off; left blank (no synced data to fall back on).`);
+      if (existing.jersey === null && jersey !== null && !byTeamJersey.has(`${existing.teamId}#${jersey}`)) {
+        existing.jersey = jersey;
+        byTeamJersey.set(`${existing.teamId}#${jersey}`, existing);
       }
-      report.created++;
+      if (teamName && existing.teamId !== team?.id) {
+        report.movedTeams.push(`${fullName}: registered with ${teamName}, on the ${teamNameOf(dataset, existing.teamId)} roster.`);
+      }
+      claimed.add(existing.id);
+      report.matched++;
+      continue;
     }
+
+    if (!teamName) {
+      report.unassigned.push(fullName);
+      continue;
+    }
+    if (!team) {
+      unknownTeams.add(teamName);
+      continue;
+    }
+    if (jersey === null) {
+      report.unassigned.push(fullName);
+      continue;
+    }
+    const holder = byTeamJersey.get(`${team.id}#${jersey}`);
+    if (holder) {
+      // Same team + jersey, different person: flag it, never overwrite.
+      report.nameMismatches.push(
+        `${team.name} #${jersey}: registration says ${fullName}, app roster says ${holder.firstName} ${holder.lastName}.`,
+      );
+      continue;
+    }
+    if (rosteredTeams.has(team.id)) {
+      // The team's real roster is synced and this registrant is not on it, so
+      // they most likely did not play. Report rather than add a phantom player.
+      report.notOnRoster.push(`${team.name} #${jersey} ${fullName}`);
+      continue;
+    }
+    const created: Player = {
+      id: `p-${team.id}-${jersey}`,
+      eventId: dataset.event.id,
+      teamId: team.id,
+      jersey,
+      firstName: first,
+      lastName: last,
+      ...fields,
+    };
+    players.push(created);
+    byTeamJersey.set(`${team.id}#${jersey}`, created);
+    const where = `${team.name} #${jersey} ${fullName}`.trim();
+    for (const s of suspect) {
+      report.suspicious.push(`${where}: ${s.label} "${s.raw}" looks off; left blank (no synced data to fall back on).`);
+    }
+    report.created++;
   }
 
   report.unknownTeams = [...unknownTeams];
+  report.teamMatches = [...new Set(report.teamMatches)];
   // App roster spots that no registration row claimed - worth a human look.
   report.unmatchedAppPlayers = players
-    .filter((p) => preexistingIds.has(p.id) && !touched.has(p.id))
+    .filter((p) => preexistingIds.has(p.id) && !claimed.has(p.id))
     .map((p) => `${teamNameOf(dataset, p.teamId)} #${p.jersey ?? "?"} ${p.firstName} ${p.lastName}`.trim());
 
   return { players, report };
@@ -452,4 +492,131 @@ function findCol(header: string[], synonyms: readonly string[]): number {
     if (i >= 0) return i;
   }
   return -1;
+}
+
+// ---- Matching helpers ----------------------------------------------------------
+
+/** Letters only, lowercased, accents removed: "O'Brien-Smith" -> "obriensmith". */
+export function nameKey(s: string): string {
+  return (s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+}
+
+const TEAM_STOPWORDS = new Set(["the", "hockey", "club", "team", "ice"]);
+
+function teamTokens(name: string): string[] {
+  return (name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .map((t) => (t === "junior" ? "jr" : t === "saint" ? "st" : t))
+    .filter((t) => t && !TEAM_STOPWORDS.has(t));
+}
+
+/**
+ * Pair a registration team name with an event team: exact (ignoring case,
+ * spacing, and punctuation) first, else the one team whose words contain, or
+ * are contained by, the registration name's words. Ambiguous -> no match.
+ */
+export function makeTeamResolver<T extends { name: string }>(
+  teams: readonly T[],
+): (name: string) => { team: T; fuzzy: boolean } | null {
+  const keyed = teams.map((team) => ({ team, tokens: teamTokens(team.name) }));
+  const cache = new Map<string, { team: T; fuzzy: boolean } | null>();
+  return (name) => {
+    const hit = cache.get(name);
+    if (hit !== undefined) return hit;
+    const tokens = teamTokens(name);
+    const joined = tokens.join("");
+    let out: { team: T; fuzzy: boolean } | null = null;
+    const exact = keyed.filter((k) => k.tokens.join("") === joined && joined !== "");
+    if (exact.length === 1) out = { team: exact[0]!.team, fuzzy: false };
+    else if (tokens.length > 0) {
+      const set = new Set(tokens);
+      const near = keyed.filter((k) => {
+        if (k.tokens.length === 0) return false;
+        const kset = new Set(k.tokens);
+        return tokens.every((t) => kset.has(t)) || k.tokens.every((t) => set.has(t));
+      });
+      if (near.length === 1) out = { team: near[0]!.team, fuzzy: true };
+    }
+    cache.set(name, out);
+    return out;
+  };
+}
+
+function firstNamesAgree(a: string, b: string): boolean {
+  if (!a || !b) return true;
+  return a === b || a.startsWith(b) || b.startsWith(a) || a[0] === b[0];
+}
+
+/** Levenshtein distance, capped early; only used on short surnames. */
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0]!;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j]!;
+      dp[j] = Math.min(dp[j]! + 1, dp[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length]!;
+}
+
+function findAppPlayer(
+  appPlayers: Player[],
+  appIds: ReadonlySet<string>,
+  claimed: ReadonlySet<string>,
+  byTeamJersey: ReadonlyMap<string, Player>,
+  team: { id: string } | null,
+  first: string,
+  last: string,
+  jersey: number | null,
+): Player | null {
+  const fk = nameKey(first);
+  const lk = nameKey(last);
+  // Only synced roster players are candidates, never rows created by this import.
+  const open = (p: Player) => !claimed.has(p.id) && appIds.has(p.id);
+
+  if (team) {
+    const onTeam = appPlayers.filter((p) => p.teamId === team.id && !claimed.has(p.id));
+    if (!lk) {
+      // No surname to check: fall back to the jersey alone.
+      const h = jersey !== null ? byTeamJersey.get(`${team.id}#${jersey}`) : undefined;
+      return h && open(h) ? h : null;
+    }
+    const sameLast = onTeam.filter((p) => nameKey(p.lastName) === lk);
+    if (sameLast.length === 1) {
+      const p = sameLast[0]!;
+      if (firstNamesAgree(nameKey(p.firstName), fk) || p.jersey === jersey) return p;
+    } else if (sameLast.length > 1) {
+      // Siblings or twins: settle on first name, then jersey.
+      const byFirst = sameLast.filter((p) => nameKey(p.firstName) === fk);
+      if (byFirst.length === 1) return byFirst[0]!;
+      const byNum = sameLast.filter((p) => jersey !== null && p.jersey === jersey);
+      if (byNum.length === 1) return byNum[0]!;
+    }
+    // A surname typo on the right jersey ("McDonald" / "MacDonald").
+    const h = jersey !== null ? byTeamJersey.get(`${team.id}#${jersey}`) : undefined;
+    if (h && open(h) && fk && nameKey(h.firstName) === fk && editDistance(nameKey(h.lastName), lk) <= 2) return h;
+  }
+
+  // Anywhere in the event, by exact full name (a player who moved teams, or a
+  // registration team name that matched nothing).
+  if (fk && lk) {
+    const all = appPlayers.filter(
+      (p) => !claimed.has(p.id) && nameKey(p.lastName) === lk && nameKey(p.firstName) === fk,
+    );
+    if (all.length === 1) return all[0]!;
+  }
+  return null;
 }

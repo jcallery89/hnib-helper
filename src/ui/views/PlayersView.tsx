@@ -167,6 +167,15 @@ export function PlayersView({ dataset, update }: Props) {
               ))}
             </div>
           )}
+          {regReport.notOnRoster.length > 0 && (
+            <p class="warn">Registered but not on the synced roster (not added): {regReport.notOnRoster.join(", ")}</p>
+          )}
+          {regReport.movedTeams.length > 0 && (
+            <p class="note">Matched on a different team: {regReport.movedTeams.join(" ")}</p>
+          )}
+          {regReport.teamMatches.length > 0 && (
+            <p class="note">Team names paired by close match: {regReport.teamMatches.join(", ")}</p>
+          )}
           {regReport.unassigned.length > 0 && (
             <p class="note">No team or jersey in registration: {regReport.unassigned.join(", ")}</p>
           )}

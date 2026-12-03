@@ -9,7 +9,7 @@ interface ApiRosterPlayer {
   ID?: string | null;
   FirstName?: string | null;
   LastName?: string | null;
-  Number?: number;
+  Number?: number | string | null;
   Height?: string | null;
   Shot?: string | null;
   Position?: string | null;
@@ -23,7 +23,7 @@ interface ApiBoxPlayer {
   Name?: string;
   ID?: string;
   Position?: string;
-  Number?: number;
+  Number?: number | string | null;
   Goals?: number;
   Assists?: number;
   Points?: number;
@@ -66,7 +66,7 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
   const byNumber = new Map<number, Player>();
 
   for (const rp of team.Players ?? []) {
-    const jersey = typeof rp.Number === "number" ? rp.Number : null;
+    const jersey = jerseyOf(rp.Number);
     const firstName = (rp.FirstName ?? "").trim();
     const lastName = (rp.LastName ?? "").trim();
     if (!firstName && !lastName && jersey === null) continue;
@@ -93,7 +93,7 @@ export function parseTeamRoster(json: string, teamId: string, eventId: string): 
   for (const bp of team.BoxPlayers ?? []) {
     const player =
       (bp.ID ? byApiId.get(bp.ID) : undefined) ??
-      (typeof bp.Number === "number" ? byNumber.get(bp.Number) : undefined);
+      (jerseyOf(bp.Number) !== null ? byNumber.get(jerseyOf(bp.Number)!) : undefined);
     if (!player) {
       warnings.push(`Stat line for #${bp.Number ?? "?"} ${bp.Name ?? ""} has no roster match.`);
       continue;
@@ -206,6 +206,16 @@ function mapCategory(
     team: p.Team ?? "",
     value: num(pick(p)),
   }));
+}
+
+/** Jersey from a number or numeric text ("12", "#12"); anything else is blank. */
+export function jerseyOf(v: number | string | null | undefined): number | null {
+  if (typeof v === "number") return Number.isInteger(v) && v >= 0 ? v : null;
+  if (typeof v === "string") {
+    const m = /^\s*#?\s*(\d{1,3})\s*$/.exec(v);
+    return m ? Number(m[1]) : null;
+  }
+  return null;
 }
 
 function num(v: number | null | undefined): number {
