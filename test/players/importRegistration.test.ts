@@ -391,3 +391,35 @@ describe("makeTeamResolver", () => {
     expect(r("Central (P.B.)")?.team.name).toBe("Central");
   });
 });
+
+describe("makeTeamResolver with coaches", () => {
+  it("uses the hnib.app coach to settle a label whose coach name is also a color", async () => {
+    const { makeTeamResolver } = await import("../../src/io/importRegistration.ts");
+    const teams = [
+      { name: "Green", coach: "Pat Lewis (Andover HS)" },
+      { name: "Gold", coach: "Sam Green" },
+      { name: "White", coach: "Chris Googins (Pembroke HS)" },
+    ];
+    const r = makeTeamResolver(teams);
+    expect(r("GREEN-GOLD")?.team.name).toBe("Gold"); // Coach Green's Gold team
+    expect(r("GREEN-LEWIS")?.team.name).toBe("Green");
+    expect(r("LEWIS_GREEN")?.team.name).toBe("Green");
+    expect(r("GOOGINS")?.team.name).toBe("White"); // coach only
+    expect(r("Green")).toEqual({ team: teams[0], fuzzy: false }); // exact still wins
+  });
+
+  it("reads coach surnames from the hnib.app coach field", async () => {
+    const { coachSurnames } = await import("../../src/io/importRegistration.ts");
+    expect(coachSurnames("Chris Googins (Pembroke HS)")).toEqual(["googins"]);
+    expect(coachSurnames("A. Smith / Bob Jones Jr.")).toEqual(["smith", "jones"]);
+    expect(coachSurnames("Mike O'Brien & Dan Connolly")).toEqual(["obrien", "connolly"]);
+    expect(coachSurnames("")).toEqual([]);
+  });
+});
+
+it("pairs an apostrophe surname label with that coach's team", async () => {
+  const { makeTeamResolver } = await import("../../src/io/importRegistration.ts");
+  const r = makeTeamResolver([{ name: "Red", coach: "Mike O'Brien" }, { name: "Gold", coach: "Dan Red" }]);
+  expect(r("O'BRIEN-RED")?.team.name).toBe("Red");
+  expect(r("RED-GOLD")?.team.name).toBe("Gold");
+});

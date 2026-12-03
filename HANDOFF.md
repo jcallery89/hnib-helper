@@ -171,8 +171,10 @@ HNIB registration exports (one big multi-event CSV/TSV, or a single-event paste)
 are matched to synced rosters **by name** (`src/io/importRegistration.ts`),
 because registration jerseys and team labels differ from hnib.app: festival
 teams register as coach + color ("LAVALLEE-BLACK" for team "Black"), Sophomore
-teams carry coach initials ("Coastal (D.C.)"). Teams pair by exact name, else
-the unique closest word match; players by surname on that team (first name or
+teams carry coach initials ("Coastal (D.C.)"); HNIB labels teams this way on
+purpose for tracking. Teams pair by exact name, else by score: words shared
+with the team name plus a strong bonus when the label names that team's coach
+(the hnib.app coach field), so "GREEN-GOLD" goes to Coach Green's Gold team; players by surname on that team (first name or
 jersey agreeing), a surname typo on the right jersey, or an exact full name
 anywhere in the event. A jersey held by a different name is flagged, never
 overwritten. Registrants missing from a synced roster are reported, not added.

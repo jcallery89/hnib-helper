@@ -515,6 +515,7 @@ function teamTokens(name: string): string[] {
     // Coach initials in brackets ("Coastal (D.C.)") are not part of the name.
     .replace(/\([^)]*\)/g, " ")
     .replace(/&/g, " and ")
+    .replace(/['\u2019]/g, "") // O'Brien -> obrien, St. Mary's -> marys
     .replace(/[^a-z0-9]+/g, " ")
     .split(" ")
     .map((t) => (t === "junior" ? "jr" : t === "saint" ? "st" : t))
@@ -526,10 +527,14 @@ function teamTokens(name: string): string[] {
  * spacing, and punctuation) first, else the one team whose words contain, or
  * are contained by, the registration name's words. Ambiguous -> no match.
  */
-export function makeTeamResolver<T extends { name: string }>(
+export function makeTeamResolver<T extends { name: string; coach?: string }>(
   teams: readonly T[],
 ): (name: string) => { team: T; fuzzy: boolean } | null {
-  const keyed = teams.map((team) => ({ team, tokens: teamTokens(team.name) }));
+  const keyed = teams.map((team) => ({
+    team,
+    tokens: teamTokens(team.name),
+    coaches: coachSurnames(team.coach),
+  }));
   const cache = new Map<string, { team: T; fuzzy: boolean } | null>();
   return (name) => {
     const hit = cache.get(name);
@@ -541,24 +546,48 @@ export function makeTeamResolver<T extends { name: string }>(
     if (exact.length === 1) out = { team: exact[0]!.team, fuzzy: false };
     else if (tokens.length > 0) {
       const set = new Set(tokens);
-      // Festival exports add the coach ("LAVALLEE-BLACK" for team "Black").
-      // When several teams fit ("Atlantic" and "Mid-Atlantic" both fit
-      // "Mid-Atlantic"), the one sharing the most words wins; a tie is no match.
-      const near = keyed
-        .filter((k) => {
-          if (k.tokens.length === 0) return false;
+      // Registration labels often add the coach ("LAVALLEE-BLACK" for team
+      // "Black"). Score each team: words shared with its name, plus a strong
+      // bonus when the label also names that team's coach (from hnib.app), so
+      // "GREEN-GOLD" goes to Coach Green's Gold team, not the Green team. A
+      // label naming only the coach ("GOOGINS") still finds the team. Ties
+      // ("Atlantic" vs "Mid-Atlantic" for "Mid-Atlantic" resolve by more shared
+      // words) that remain level are no match.
+      const scored = keyed
+        .map((k) => {
           const kset = new Set(k.tokens);
-          return tokens.every((t) => kset.has(t)) || k.tokens.every((t) => set.has(t));
+          const nameFits =
+            k.tokens.length > 0 && (tokens.every((t) => kset.has(t)) || k.tokens.every((t) => set.has(t)));
+          const coachNamed = k.coaches.some((c) => set.has(c));
+          const shared = k.tokens.filter((t) => set.has(t)).length;
+          const score = (nameFits ? shared : 0) + (coachNamed ? (nameFits ? 10 : 5) : 0);
+          return { k, score };
         })
-        .map((k) => ({ k, shared: k.tokens.filter((t) => set.has(t)).length }))
-        .sort((a, b) => b.shared - a.shared);
-      if (near.length === 1 || (near.length > 1 && near[0]!.shared > near[1]!.shared)) {
-        out = { team: near[0]!.k.team, fuzzy: true };
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score);
+      if (scored.length === 1 || (scored.length > 1 && scored[0]!.score > scored[1]!.score)) {
+        out = { team: scored[0]!.k.team, fuzzy: true };
       }
     }
     cache.set(name, out);
     return out;
   };
+}
+
+/**
+ * Coach surnames from the hnib.app coach field, e.g.
+ * "Chris Googins (Pembroke HS)" -> ["googins"]; "A. Smith / B. Jones" -> ["smith", "jones"].
+ */
+export function coachSurnames(coach: string | undefined): string[] {
+  if (!coach) return [];
+  return coach
+    .replace(/\([^)]*\)/g, " ")
+    .split(/\/|&|,|;|\band\b/i)
+    .map((part) => {
+      const words = teamTokens(part).filter((w) => !/^(jr|sr|ii|iii|iv)$/.test(w));
+      return words.length >= 2 ? words[words.length - 1]! : "";
+    })
+    .filter((w) => w.length >= 2);
 }
 
 function firstNamesAgree(a: string, b: string): boolean {
