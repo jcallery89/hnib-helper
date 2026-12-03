@@ -83,6 +83,7 @@ jobs:
           fi
 
       - name: Upload to SiteGround
+        id: upload
         if: steps.settings.outputs.ready == 'true'
         run: |
           SSH="ssh -p ${SG_SSH_PORT:-18765} -i $HOME/.ssh/sg_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
@@ -95,6 +96,7 @@ jobs:
             exit 1
           fi
           TARGET="${out#OK }"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           DEST="$SG_SSH_USER@$SG_SSH_HOST:$TARGET"
           # Hashed assets first, then the page and version.json last, so a
           # visitor never gets an index.html that points at missing files.
@@ -107,6 +109,29 @@ jobs:
             echo ""
             echo "Server folder: \`$TARGET\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Turn on the shared data store
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          HNIB_STORE_KEY: ${{ secrets.HNIB_STORE_KEY }}
+          TARGET: ${{ steps.upload.outputs.target }}
+        run: |
+          if [ -z "$HNIB_STORE_KEY" ]; then
+            echo "::notice::Shared data is off. Add the HNIB_STORE_KEY secret to share events across machines (see DEPLOY.md)."
+            exit 0
+          fi
+          if [ ${#HNIB_STORE_KEY} -lt 12 ]; then
+            echo "::error::HNIB_STORE_KEY is too short. Use at least 12 characters (a few random words works well)."
+            exit 1
+          fi
+          SSH="ssh -p ${SG_SSH_PORT:-18765} -i $HOME/.ssh/sg_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          hash=$(printf '%s' "$HNIB_STORE_KEY" | sha256sum | cut -d' ' -f1)
+          if ! out=$($SSH "$SG_SSH_USER@$SG_SSH_HOST" "bash -s -- $(printf '%q' "$TARGET") $hash" < scripts/sg-store-setup.sh); then
+            echo "$out"
+            echo "::error::Could not set up the shared data store: $(echo "$out" | head -1)"
+            exit 1
+          fi
+          echo "Shared data store: \`${out#OK }\` (outside the website)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm the live site serves this build
         if: steps.settings.outputs.ready == 'true' && vars.SG_SITE_URL != ''

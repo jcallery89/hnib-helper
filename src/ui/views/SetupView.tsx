@@ -3,6 +3,8 @@ import type { Dataset } from "../../io/dataset.ts";
 import type { SeedingRule } from "../../engine/types.ts";
 import { loadSampleDataset, loadDemoDataset } from "../../io/sampleData.ts";
 import { clearAllSessions, downloadFile, loadEvent } from "../../io/session.ts";
+import { isShareable, sharedStore } from "../../io/sharedStore.ts";
+import { SharedStoreCard } from "./SharedStoreCard.tsx";
 import { applyResultsCsv, gamesToCsv } from "../../io/csv.ts";
 import { parseSchedule } from "../../io/importSchedule.ts";
 import { importApiData } from "../../io/importApi.ts";
@@ -119,6 +121,8 @@ export function SetupView({ dataset, replace, removeCurrent, eventCount }: Props
 
   return (
     <section>
+      <SharedStoreCard />
+
       <div class="card premium">
         <p class="section-title">Sync from hnib.app</p>
         <p class="note">
@@ -294,7 +298,13 @@ export function SetupView({ dataset, replace, removeCurrent, eventCount }: Props
           <button
             class="btn"
             onClick={() => {
-              if (confirm(`Remove "${dataset.event.name}" from this browser? Other events are kept.`)) {
+              if (
+                confirm(
+                  sharedStore.connected && isShareable(dataset.event.id)
+                    ? `Remove "${dataset.event.name}" from every machine that shares this data? Other events are kept.`
+                    : `Remove "${dataset.event.name}" from this browser? Other events are kept.`,
+                )
+              ) {
                 removeCurrent();
                 setMsg("Event removed.");
               }
@@ -305,7 +315,13 @@ export function SetupView({ dataset, replace, removeCurrent, eventCount }: Props
           <button
             class="btn"
             onClick={() => {
-              if (confirm("Remove ALL saved events from this browser and reload the sample?")) {
+              if (
+                confirm(
+                  sharedStore.connected
+                    ? "Clear this browser's copy of every event and reload the sample? Shared events download again on the next sync."
+                    : "Remove ALL saved events from this browser and reload the sample?",
+                )
+              ) {
                 clearAllSessions();
                 replace(loadSampleDataset());
                 setMsg("All events cleared and sample reloaded.");

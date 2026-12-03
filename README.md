@@ -55,6 +55,9 @@ Manual fallback: `npm run build`, then upload everything inside `dist/`,
 including the `.htaccess` files and `version.json`, to a subfolder like
 `public_html/tournament/` via SiteGround File Manager or SFTP.
 
+`dist/` also includes `hnib-store.php`, the passphrase-protected shared store
+that keeps every machine's events in step (see `DEPLOY.md` step 5).
+
 `dist/` includes `hnib-proxy.php`, a read-only relay used by the "Sync from
 hnib.app" button when the browser cannot call `hnib.app/api` directly (CORS).
 It only forwards GETs to a whitelist of Tourno API read endpoints. Upload it

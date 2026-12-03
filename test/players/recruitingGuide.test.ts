@@ -104,7 +104,7 @@ describe("buildRecruitingGuide", () => {
 
     const players = [
       player("p1", "t1", 1, "Tall", { heightInches: 72, school: "Andover" }),
-      player("p2", "t2", 2, "Plain"),
+      player("p2", "t2", 2, "Plain", { heightInches: 70 }), // hnib.app height alone is not a registration bio
     ];
     const partial = buildRecruitingGuide([input({ event: event("a", "Jr"), divisions, teams, players })]).events[0]!;
     expect(partial.bioCount).toBe(1);
@@ -112,7 +112,7 @@ describe("buildRecruitingGuide", () => {
     expect(partial.issues).toEqual([
       "No roster for Andover.",
       "No player stats yet. Re-sync once games are final.",
-      "Registration bios cover 1 of 2 players.",
+      "Registration details cover 1 of 2 players.",
     ]);
   });
 

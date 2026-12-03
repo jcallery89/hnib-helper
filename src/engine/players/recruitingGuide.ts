@@ -34,7 +34,7 @@ export interface GuideEvent {
   teams: GuideTeam[];
   teamCount: number;
   playerCount: number;
-  /** Players with a registration bio (height, weight, or school). */
+  /** Players carrying registration details (weight, school, DOB, contacts...). */
   bioCount: number;
   /** Players with at least one game played or a point recorded. */
   statCount: number;
@@ -119,9 +119,9 @@ function buildEvent(input: GuideEventInput): GuideEvent {
     }
     if (statCount === 0) issues.push("No player stats yet. Re-sync once games are final.");
     if (bioCount === 0) {
-      issues.push("No registration bios (height, weight, school). Import the registration export in Setup.");
+      issues.push("No registration details yet. Import the registration file in step 2.");
     } else if (bioCount < rostered.length) {
-      issues.push(`Registration bios cover ${bioCount} of ${rostered.length} players.`);
+      issues.push(`Registration details cover ${bioCount} of ${rostered.length} players.`);
     }
   }
 
@@ -145,8 +145,18 @@ function isGoalie(e: GuideEntry): boolean {
   return e.summary.isGoalie || e.player.position === "G";
 }
 
+// Registration-only fields: hnib.app already supplies height and hometown, so
+// those alone do not show that the registration import reached this player.
 function hasBio(p: Player): boolean {
-  return p.heightInches !== undefined || p.weightLbs !== undefined || !!p.school;
+  return (
+    p.weightLbs !== undefined ||
+    !!p.school ||
+    !!p.dob ||
+    !!p.grade ||
+    !!p.nextTeam ||
+    !!p.hockeyLevel ||
+    (!!p.contact && Object.keys(p.contact).length > 0)
+  );
 }
 
 // Jersey order (blank numbers last), then last name.

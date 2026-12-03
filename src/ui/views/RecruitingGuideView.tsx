@@ -391,7 +391,7 @@ export function RecruitingGuideView({ dataset, events, onStorageChanged }: Props
                 <th class="num">Teams</th>
                 <th class="num">Players</th>
                 <th class="num">With stats</th>
-                <th class="num">With bios</th>
+                <th class="num">With registration</th>
                 <th>Notes</th>
               </tr>
             </thead>

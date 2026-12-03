@@ -31,7 +31,7 @@ in any folder. `dist/` also contains `hnib-proxy.php`, an optional read-only
 relay (see "Live sync").
 
 Stack: Vite + TypeScript + Preact, Vitest, `html-to-image` for PNG export.
-~84 tests currently pass.
+~134 tests currently pass.
 
 ---
 
@@ -151,12 +151,35 @@ sheet + one sheet per event; `src/io/exportGuideXlsx.ts`, exceljs loaded on
 demand). An "Include contact info" toggle drops contacts from both outputs.
 Events run in calendar order (first game date).
 
+## Shared data across machines
+
+`public/hnib-store.php` + `src/io/sharedStore.ts`. localStorage stays the
+working copy; every local save (`session.onLocalChange`) uploads a few seconds
+later, and the app pulls other machines' changes on open, on focus, and every
+minute. Each event has a server revision; an upload based on an older revision
+gets 409 and the browser takes the newer copy instead (a stale machine never
+overwrites newer work). Removals leave a marker so they reach other machines.
+Data is stored in `hnib-tournament-data/` BESIDE public_html (no URL reaches
+it), owner-only permissions, and every request needs the passphrase; only its
+SHA-256 is on the server, written by the deploy workflow from the
+`HNIB_STORE_KEY` secret (`scripts/sg-store-setup.sh`). A browser connects once
+in Setup > "Shared data". The built-in sample events never share.
+
 ## Registration import (Recruiting Guide, Setup, or Players)
 
 HNIB registration exports (one big multi-event CSV/TSV, or a single-event paste)
-are matched to synced rosters by **team + jersey**, with last name as a safety
-check. Detected by the "Event Team" column; an event picker appears only if the
-file spans multiple events.
+are matched to synced rosters **by name** (`src/io/importRegistration.ts`),
+because registration jerseys and team labels differ from hnib.app: festival
+teams register as coach + color ("LAVALLEE-BLACK" for team "Black"), Sophomore
+teams carry coach initials ("Coastal (D.C.)"). Teams pair by exact name, else
+the unique closest word match; players by surname on that team (first name or
+jersey agreeing), a surname typo on the right jersey, or an exact full name
+anywhere in the event. A jersey held by a different name is flagged, never
+overwritten. Registrants missing from a synced roster are reported, not added.
+Checked against the real 2026 rosters: 1,480 of 1,491 matched; the rest are
+CANCELLED/credit registrations or players registered in another event.
+Detected by the "Event Team" column; an event picker appears only if the file
+spans multiple events.
 
 - Reads hockey fields (name, team, jersey, position, shoots, height, weight,
   hometown city+state, school, full DOB, grade/YR, next-season team, hockey

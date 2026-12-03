@@ -41,7 +41,9 @@ The registration import reads contact details (player and parent email/cell,
 social) for the recruiting guide, by JC's decision. It never reads street
 address, ZIP, payment, or notes. This repo is public: never commit registration
 files, exported guides, or anything built from them (`.gitignore` blocks
-`*.csv`/`*.xlsx`).
+`*.csv`/`*.xlsx`). The shared store (`public/hnib-store.php`) keeps event data,
+contacts included, outside public_html behind the `HNIB_STORE_KEY` passphrase;
+keep it that way (never under a served folder, never without the key check).
 
 ## Multiple events at once
 

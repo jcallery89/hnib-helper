@@ -9,6 +9,15 @@ const ACTIVE_KEY = `${PREFIX}/active`;
 const LEGACY_KEY = `${PREFIX}/dataset`; // single-event storage from before
 const dataKey = (id: string) => `${PREFIX}/event/${id}`;
 
+// Change hook for the shared store (src/io/sharedStore.ts): local saves and
+// removals are reported so they can be uploaded. Writes that came FROM the
+// shared store pass { fromStore: true } and are not reported back.
+type LocalChange = { kind: "save" | "remove"; id: string };
+let changeListener: ((c: LocalChange) => void) | null = null;
+export function onLocalChange(fn: ((c: LocalChange) => void) | null): void {
+  changeListener = fn;
+}
+
 export interface EventIndexEntry {
   id: string;
   name: string;
@@ -48,7 +57,7 @@ export function loadEvent(id: string): Dataset | null {
 }
 
 /** Persist an event and upsert it into the index (keyed by its event id). */
-export function saveEvent(data: Dataset): void {
+export function saveEvent(data: Dataset, opts: { fromStore?: boolean } = {}): void {
   try {
     localStorage.setItem(dataKey(data.event.id), JSON.stringify(data));
     const list = readIndex().filter((e) => e.id !== data.event.id);
@@ -58,9 +67,11 @@ export function saveEvent(data: Dataset): void {
   } catch {
     /* storage unavailable */
   }
+  if (!opts.fromStore) changeListener?.({ kind: "save", id: data.event.id });
 }
 
-export function removeEvent(id: string): void {
+export function removeEvent(id: string, opts: { fromStore?: boolean } = {}): void {
+  if (!opts.fromStore) changeListener?.({ kind: "remove", id });
   try {
     localStorage.removeItem(dataKey(id));
     writeIndex(readIndex().filter((e) => e.id !== id));

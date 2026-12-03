@@ -11,6 +11,7 @@ import {
   setActiveEventId,
 } from "./io/session.ts";
 import { fullSync } from "./io/sync.ts";
+import { isShareable, sharedStore, startSharedStore, type StoreStatus } from "./io/sharedStore.ts";
 import {
   BUILD_ID,
   buildLabel,
@@ -65,6 +66,14 @@ function bootstrap(): { dataset: Dataset; events: EventIndexEntry[]; activeId: s
   setActiveEventId(sample.event.id);
   return { dataset: sample, events: listSavedEvents(), activeId: sample.event.id };
 }
+
+const STORE_PILL: Record<StoreStatus["state"], string> = {
+  off: "",
+  syncing: "Syncing",
+  ok: "Shared",
+  offline: "Offline",
+  error: "Shared data: check Setup",
+};
 
 function pinUrl(id: string): void {
   if (typeof window === "undefined") return;
@@ -142,10 +151,31 @@ export function App() {
   // Bulk sync and registration import write saved events directly; pick up the
   // new event list and, if the active event changed, its fresh copy.
   function refreshFromStorage() {
-    setEvents(listSavedEvents());
-    const fresh = loadEvent(dataset.event.id);
-    if (fresh) setDataset(fresh);
+    const list = listSavedEvents();
+    setEvents(list);
+    const fresh = loadEvent(datasetRef.current.event.id);
+    if (fresh) {
+      setDataset(fresh);
+      return;
+    }
+    // The open event was removed on another machine: move to another one.
+    const next = list.find((e) => isShareable(e.id)) ?? list[0];
+    if (next) switchEvent(next.id);
   }
+
+  // Shared store: upload local saves, pull other machines' changes.
+  const [storeStatus, setStoreStatus] = useState<StoreStatus>(sharedStore.getStatus());
+  const refreshRef = useRef(refreshFromStorage);
+  refreshRef.current = refreshFromStorage;
+  useEffect(() => {
+    startSharedStore();
+    const offStatus = sharedStore.onStatus(setStoreStatus);
+    const offData = sharedStore.onData(() => refreshRef.current());
+    return () => {
+      offStatus();
+      offData();
+    };
+  }, []);
 
   function switchEvent(id: string) {
     const ds = loadEvent(id);
@@ -236,6 +266,15 @@ export function App() {
               ))}
               <option value="__add__">+ Add or sync an event...</option>
             </select>
+          )}
+          {storeStatus.state !== "off" && (
+            <button
+              class={`store-pill ${storeStatus.state}`}
+              title={storeStatus.message}
+              onClick={() => setTab("setup")}
+            >
+              {STORE_PILL[storeStatus.state]}
+            </button>
           )}
           <span class="meta">HNIB Tournament Expert</span>
         </div>
